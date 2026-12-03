@@ -10,7 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="TUnit" Version="1.87.12" />
+    <PackageReference Include="TUnit" Version="1.90.2" />
     <!-- Reference implementation for interop and migration tests -->
     <PackageReference Include="Snappier" Version="1.3.3" />
   </ItemGroup>
