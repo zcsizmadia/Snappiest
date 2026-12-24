@@ -14,7 +14,7 @@ public sealed class SnappyParallelOptions
     private readonly int _maxDegreeOfParallelism = Environment.ProcessorCount;
     private readonly int _minimumParallelLength = 256 * 1024;
 
-    /// <summary>Options using all processors, for inputs of at least 256KB.</summary>
+    /// <summary>Options using all processors, for streams and for blocks of at least 256KB.</summary>
     public static SnappyParallelOptions Default { get; } = new();
 
     /// <summary>
@@ -33,8 +33,8 @@ public sealed class SnappyParallelOptions
     }
 
     /// <summary>
-    /// Inputs shorter than this are processed on the calling thread only, where scheduling would cost more than
-    /// it saves. Defaults to 256KB.
+    /// Blocks shorter than this are compressed on the calling thread only, where scheduling would cost more than
+    /// it saves. Defaults to 256KB. <see cref="SnappyStream"/> ignores it, because a stream's length isn't known.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The value is negative.</exception>
     public int MinimumParallelLength

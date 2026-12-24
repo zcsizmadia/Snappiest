@@ -53,7 +53,7 @@ public sealed class SnappyStream : Stream
     /// </summary>
     /// <param name="stream">Source or destination stream.</param>
     /// <param name="mode">Compression or decompression mode.</param>
-    /// <param name="leaveOpen">If true, close the stream when this stream is disposed.</param>
+    /// <param name="leaveOpen">If true, leave <paramref name="stream"/> open when this stream is disposed.</param>
     /// <exception cref="ArgumentNullException"><paramref name="stream"/> is null.</exception>
     /// <exception cref="ArgumentException">Stream read/write capability doesn't match with <paramref name="mode"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Invalid <paramref name="mode"/>.</exception>

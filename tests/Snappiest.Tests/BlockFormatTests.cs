@@ -282,8 +282,7 @@ public class BlockFormatTests
 
         foreach (byte[] block in blocks)
         {
-            int length = Snappy.GetUncompressedLength(block);
-            int header = VarInt.GetByteCount((uint)length);
+            int length = VarInt.ReadLength(block, out int header);
             await Assert.That(BlockDecompressor.Validate(block, header, length)).IsFalse();
         }
 

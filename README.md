@@ -41,7 +41,7 @@ compressed bytes (see below). If you need .NET Framework or .NET Standard suppor
 ## Migrating from Snappier
 
 ```diff
-- <PackageReference Include="Snappier" Version="1.3.1" />
+- <PackageReference Include="Snappier" Version="1.3.3" />
 + <PackageReference Include="Snappiest" Version="0.9.0" />
 ```
 
@@ -52,7 +52,7 @@ compressed bytes (see below). If you need .NET Framework or .NET Standard suppor
 
 That's all: `Snappy` and `SnappyStream` have the same members, parameter names and exception types as in Snappier.
 Data compressed by either library decompresses with the other. Today the compressed bytes are also identical to
-Snappier 1.3.1's, for blocks and streams (including the opt-in parallel modes, whose output equals single-threaded): both
+Snappier 1.3.3's, for blocks and streams (including the opt-in parallel modes, whose output equals single-threaded): both
 use google/snappy's `CompressFragment`. This is checked by the test suite on x64 and arm64 CI runners and was verified on
 .NET 8 and 10 with and without AVX2 and hardware intrinsics. It is not a guarantee, though: the promise is valid Snappy
 that is never larger than Snappier's, and a future version may compress differently (for example smaller). Output can
@@ -66,8 +66,7 @@ Small behaviour differences, all on invalid input or edge cases:
 | Stream ends in the middle of a chunk | returns the partial data | throws `InvalidDataException` |
 | Stream identifier chunk with wrong contents | ignored | throws `InvalidDataException` |
 | `SnappyStream.Flush()` | writes buffered data | writes buffered data and flushes the base stream |
-| Block header claims far more output than the input can produce | allocates, then fails | fails before allocating |
-| Block whose tags overrun the declared length or the input (corrupt data) | may return data | throws `InvalidDataException`, like google/snappy |
+| Block ends in the middle of a tag, after all its data | returns the data | throws `InvalidDataException`, like google/snappy |
 | `SnappyStream.Read` | fills the whole buffer when possible | may return fewer bytes, like `DeflateStream` |
 
 ## Usage
@@ -89,6 +88,10 @@ Snappy.Decompress(buffer[..length], output);
 
 // Pooled buffers
 using IMemoryOwner<byte> owner = Snappy.CompressToMemory(data);
+
+// Untrusted data: reject blocks that declare more than 16 MB, before any buffer is allocated
+var limit = new SnappyDecompressionOptions { MaxUncompressedLength = 16 * 1024 * 1024 };
+byte[] checkedData = Snappy.DecompressToArray(compressed, limit);
 ```
 
 ### Streams
@@ -123,9 +126,9 @@ using var writer = new SnappyStream(file, CompressionMode.Compress, leaveOpen: f
 using var reader = new SnappyStream(file, CompressionMode.Decompress, leaveOpen: false, options); // both ways
 ```
 
-Inputs below `MinimumParallelLength` (default 256KB) are processed on the calling thread. Raw block decompression is
-always single-threaded: other encoders may emit copies that cross fragment boundaries. Neither Snappier nor
-google/snappy has a parallel mode.
+Blocks below `MinimumParallelLength` (default 256KB) are compressed on the calling thread; streams ignore this setting,
+because their length isn't known. Raw block decompression is always single-threaded: other encoders may emit copies that
+cross fragment boundaries. Neither Snappier nor google/snappy has a parallel mode.
 
 The work runs on the .NET thread pool. Streams write (or serve) one batch of chunks while the next is compressed
 (or decoded) in the background; a parallel stream buffers about 900KB per thread when compressing and 600KB when
@@ -142,7 +145,8 @@ application that needs the last 20-30% at 16+ threads can turn it off with the
 - **Compression** follows google/snappy's `CompressFragment`, with branch-free tag emission, CRC32C hashing, and
   32-byte vector comparison for long matches.
 - **Streams** decode each chunk directly into the caller's buffer when it fits, and verify checksums with hardware
-  CRC-32C running three independent streams in parallel (about 3x the throughput of a single chain).
+  CRC-32C: 256-bit carry-less multiply folding on .NET 10 when the CPU has `VPCLMULQDQ`, otherwise the CRC32
+  instruction running three independent streams in parallel (about 3x the throughput of a single chain).
 
 All SIMD paths have scalar fallbacks; the test suite runs with AVX2 disabled and with all hardware intrinsics
 disabled to cover them.
@@ -184,7 +188,7 @@ runtimes.
   <img alt="Line chart: opt-in parallel speedup over Snappier by thread count for a 16 MB JSON input on .NET 10" src="docs/benchmarks/parallel-light.svg">
 </picture>
 
-Charts are .NET 10; the tables cover .NET 8 and .NET 10. .NET 11 results will be added once it is released.
+Charts are .NET 10; the tables cover .NET 8 and .NET 10. .NET 11 results are not measured yet.
 
 #### Raw blocks (`Snappy.Compress` / `Snappy.Decompress`, whole file)
 

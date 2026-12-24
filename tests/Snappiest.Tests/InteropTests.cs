@@ -37,8 +37,7 @@ public class InteropTests
         int ours = Snappy.CompressToArray(input).Length;
         int theirs = Snappier.Snappy.CompressToArray(input).Length;
 
-        // Same algorithm family; allow a small tolerance for the different hash table size
-        await Assert.That((double)ours).IsLessThanOrEqualTo(theirs * 1.01);
+        await Assert.That(ours).IsLessThanOrEqualTo(theirs);
     }
 
     // Byte-identical output is not part of the contract (only "valid Snappy, never larger than Snappier"), but it
