@@ -61,10 +61,8 @@ The `dotnet` CLI is at `C:\Program Files\dotnet\dotnet.exe` (not on PATH in Clau
 - arm64 benchmarks: `.github/workflows/benchmark.yml` (manual, GitHub-hosted runner, `scripts/bench-ci.sh`), e.g.
   `gh workflow run benchmark.yml -f classes='["Crc"]'`. Shared runners are noisy: use them for first numbers and large
   differences, and compare only results from the same job.
-- .NET 11 (released 2026-11-10) benchmarks are not back yet (the README covers .NET 10, plus .NET 8 numbers from
-  0.9.0). To bring them back: add `net11.0` to the benchmark project (`TargetFrameworks`; no preview condition needed),
-  and in `scripts/bench-remote.sh` select the installed SDK 11 for `net11.0` (the synced global.json pins SDK 10).
-  The commit that removed them shows both parts.
+- .NET 11: pass `net11.0` as the framework. The benchmark project only has that target with an SDK 11;
+  `bench-remote.sh` selects it on the host. Snappier ships a net11.0 build, so don't compare by rolling net10.0 forward.
 
 ## Performance notes (learned the hard way)
 
