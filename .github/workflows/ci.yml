@@ -28,8 +28,17 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: |
+            10.0.x
+            11.0.x
       - run: dotnet test --project tests/Snappiest.Tests -c Release
+      # The same net10.0 build on the .NET 11 runtime, as an application on .NET 11 would load it
+      - name: Test on the .NET 11 runtime
+        shell: bash
+        run: |
+          cd tests/Snappiest.Tests/bin/Release/net10.0
+          dotnet --roll-forward LatestMajor Snappiest.Tests.dll
+          ls TestResults/*-net11.0-report.html # fails if another runtime was used
 
   pack:
     name: Pack
