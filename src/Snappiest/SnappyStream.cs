@@ -457,6 +457,15 @@ public sealed class SnappyStream : Stream
         }
 
         AsyncOperationStarting();
+
+        // Complete synchronously, without pinning or an async state machine, when the data is only buffered
+        if (_compressor!.TryBuffer(buffer.Span))
+        {
+            _wroteBytes = true;
+            AsyncOperationCompleting();
+            return ValueTask.CompletedTask;
+        }
+
         return WriteAsyncCore(buffer, cancellationToken);
     }
 

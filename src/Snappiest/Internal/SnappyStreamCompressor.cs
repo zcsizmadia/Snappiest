@@ -99,6 +99,21 @@ internal sealed class SnappyStreamCompressor : IDisposable
         }
     }
 
+    /// <summary>Takes a write that only needs buffering: it completes no batch and there is no output to write.</summary>
+    /// <returns><c>false</c> if nothing was taken and the input needs a normal write.</returns>
+    public bool TryBuffer(ReadOnlySpan<byte> input)
+    {
+        // The header is written first, so the buffers exist
+        if (!_headerWritten || _outputLength != 0 || _pending is not null || input.Length >= BatchInputSize - _inputLength)
+        {
+            return false;
+        }
+
+        input.CopyTo(_input.AsSpan(_inputLength));
+        _inputLength += input.Length;
+        return true;
+    }
+
     public async ValueTask WriteAsync(ReadOnlyMemory<byte> input, Stream stream, CancellationToken cancellationToken)
     {
         EnsureBuffers();
