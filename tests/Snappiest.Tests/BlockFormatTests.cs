@@ -171,6 +171,31 @@ public class BlockFormatTests
     }
 
     [Test]
+    public async Task CopyAtEndOfOutput_AllOffsetsAndLengths_StaysInBounds()
+    {
+        // Blocks this small are decoded one tag at a time, and the output ends right at a guard page
+        var failures = new List<string>();
+        for (int offset = 1; offset <= 80; offset++)
+        {
+            byte[] literal = Bytes(offset, seed: offset);
+            for (int length = 1; length <= 64; length++)
+            {
+                byte[] block = Block(offset + length, Literal(literal), Copy2(offset, length));
+                byte[] expected = [.. Enumerable.Range(0, offset + length).Select(i => literal[i % offset])];
+                using GuardedBuffer input = GuardedBuffer.From(block);
+                using var output = new GuardedBuffer(expected.Length);
+                int written = Snappy.Decompress(input.Span, output.Span);
+                if (written != expected.Length || !output.Span.SequenceEqual(expected))
+                {
+                    failures.Add($"offset {offset}, length {length}");
+                }
+            }
+        }
+
+        await Assert.That(failures).IsEmpty();
+    }
+
+    [Test]
     public async Task OffsetZero_Throws()
     {
         byte[] data = Bytes(400);
