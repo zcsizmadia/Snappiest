@@ -33,9 +33,9 @@ internal sealed class SnappyStreamDecompressor : IDisposable
     private int _inputEnd;
 
     // Decoded output not yet returned: _slots.Count slots of up to 64KB, served from slot _slot at _outputStart.
-    // _ahead holds the batch being decoded in the background, if any.
+    // _ahead holds the batch being decoded in the background, if any (parallel only).
     private SlotSet _slots;
-    private SlotSet _ahead;
+    private SlotSet? _ahead;
     private ParallelWork? _aheadWork;
     private int _slot;
     private int _outputStart;
@@ -46,15 +46,12 @@ internal sealed class SnappyStreamDecompressor : IDisposable
     // sequential path (which leaves a bad chunk unread) every later read must fail too.
     private Exception? _failure;
 
-    private readonly int[] _batchOffsets;
-
     public SnappyStreamDecompressor(SnappyParallelOptions? parallel = null)
     {
         _threads = parallel?.MaxDegreeOfParallelism ?? 1;
         _batchChunks = _threads > 1 ? _threads * ChunksPerThread : 1;
         _slots = new SlotSet(_batchChunks);
-        _ahead = new SlotSet(_batchChunks);
-        _batchOffsets = new int[_batchChunks];
+        _ahead = _threads > 1 ? new SlotSet(_batchChunks) : null;
 
         // Room for the batch being served and the one decoded ahead, plus a chunk
         int batches = _threads > 1 ? 2 : 1;
@@ -244,7 +241,8 @@ internal sealed class SnappyStreamDecompressor : IDisposable
     /// </returns>
     private int DecodeBatchInto(byte[] input, Span<byte> destination)
     {
-        int[] offsets = _batchOffsets;
+        // Every slot is served, so its bookkeeping is free to use here
+        int[] offsets = _slots.Offsets;
         int[] lengths = _slots.Lengths;
         int count = 0;
         int total = 0;
@@ -390,7 +388,7 @@ internal sealed class SnappyStreamDecompressor : IDisposable
     /// <summary>Starts decoding the next run of complete data chunks into the spare slots, if there is one.</summary>
     private void StartAhead(byte[] input)
     {
-        SlotSet ahead = _ahead;
+        SlotSet ahead = _ahead!;
         int count = TakeBatch(input, ahead.Offsets);
         if (count == 0)
         {
@@ -418,7 +416,7 @@ internal sealed class SnappyStreamDecompressor : IDisposable
             throw;
         }
 
-        (_slots, _ahead) = (_ahead, _slots);
+        (_slots, _ahead) = (_ahead!, _slots);
         _slot = 0;
         _outputStart = 0;
     }
@@ -519,7 +517,7 @@ internal sealed class SnappyStreamDecompressor : IDisposable
         ArrayPool<byte>.Shared.Return(_input!);
         _input = null;
         _slots.Dispose();
-        _ahead.Dispose();
+        _ahead?.Dispose();
     }
 
     /// <summary>A batch of decoded chunks: one slot of up to 64KB per chunk, with its length or error.</summary>
@@ -528,7 +526,7 @@ internal sealed class SnappyStreamDecompressor : IDisposable
         public byte[]? Buffer;
         public readonly int[] Lengths = new int[capacity];
         public readonly Exception?[] Errors = new Exception?[capacity];
-        public readonly int[] Offsets = new int[capacity];
+        public readonly int[] Offsets = capacity > 1 ? new int[capacity] : []; // only batches use them
         public int Count;
 
         public byte[] Output => Buffer!;
