@@ -4,7 +4,7 @@
 #
 # Usage: scripts/bench-remote.sh [host] [framework] [classes] [extra BenchmarkDotNet args...]
 #   host       ssh host to run on; "" or omitted uses $BENCH_HOST (one of the two is required)
-#   framework  net10.0 (default)
+#   framework  net10.0 (default) or net11.0
 #   classes    comma separated: Block,Stream,StreamCopy,SmallBlock,Messages,Corpus,Crc (default Block,Stream,SmallBlock,Corpus)
 # Env: BENCH_CORES   physical cores to use (default "33-63", NUMA node 1 on the EPYC host)
 #      BENCH_JOB     BenchmarkDotNet job (default "medium")
@@ -44,6 +44,13 @@ PARALLEL_JOB=0
 FRAMEWORK="$1"; CLASSES="$2"; CORES="$3"; JOB="$4"; LABEL="${5#_}"; NOSYNC="$6"; BENCH_ENV="${7#_}"; REMOTE_DIR="$8"; EXTRA_ARGS="${*:9}"
 export PATH="$HOME/.dotnet:$PATH" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 eval cd "$REMOTE_DIR"
+
+# Build net11.0 with the installed SDK 11 (the synced global.json pins SDK 10)
+if [[ "$FRAMEWORK" == net11.0 && "$NOSYNC" != 1 ]]; then
+  SDK11=$(dotnet --list-sdks | awk '/^11\./{v=$1} END{print v}')
+  [[ -n "$SDK11" ]] || { echo "No .NET SDK 11 on the host." >&2; exit 1; }
+  printf '{ "sdk": { "version": "%s", "rollForward": "latestFeature" } }\n' "$SDK11" > global.json
+fi
 
 [[ "$NOSYNC" == 1 ]] || dotnet build benchmarks/Snappiest.Benchmarks -c Release -f "$FRAMEWORK" -v q -nologo | grep -E "error|Warn|Elapsed" || true
 DLL="benchmarks/Snappiest.Benchmarks/bin/Release/$FRAMEWORK/Snappiest.Benchmarks.dll"
