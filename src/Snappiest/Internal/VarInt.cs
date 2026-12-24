@@ -66,6 +66,10 @@ internal static class VarInt
         return i;
     }
 
+    /// <summary>The number of bytes of the valid encoding at the start of <paramref name="input"/>.</summary>
+    /// <remarks>Can be more than <see cref="GetByteCount(uint)"/>: encodings may be padded with zero groups.</remarks>
+    public static int GetByteCount(ReadOnlySpan<byte> input) => input.IndexOfAnyInRange((byte)0, (byte)0x7F) + 1;
+
     public static int GetByteCount(uint value) => value switch
     {
         < 1u << 7 => 1,
