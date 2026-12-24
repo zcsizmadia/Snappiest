@@ -9,7 +9,7 @@ on:
     inputs:
       seconds:
         description: Seconds per fuzz test
-        default: '120'
+        default: '600'
 
 jobs:
   fuzz:
@@ -25,8 +25,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
-      # Kept short while the repository is private (Actions minutes are billed); raise when public
-      SNAPPY_FUZZ_SECONDS: ${{ github.event.inputs.seconds || '60' }}
+      # The fuzz tests run in parallel, so a run takes about this long
+      SNAPPY_FUZZ_SECONDS: ${{ github.event.inputs.seconds || '600' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
