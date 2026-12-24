@@ -64,7 +64,8 @@ public class Crc32CTests
             foreach (uint state in new[] { 0u, ~0u, 0x12345678u })
             {
                 ReadOnlySpan<byte> slice = data.AsSpan(3, Math.Min(length, data.Length - 3));
-                if (Crc32C.UpdateFolding(state, slice) != Crc32C.UpdateSoftware(state, slice))
+                uint expected = Crc32C.UpdateSoftware(state, slice);
+                if (Crc32C.UpdateFolding(state, slice) != expected || Crc32C.UpdateFolding8(state, slice) != expected)
                 {
                     mismatches++;
                 }
