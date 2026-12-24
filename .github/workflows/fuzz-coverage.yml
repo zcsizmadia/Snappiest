@@ -10,7 +10,7 @@ on:
     inputs:
       seconds:
         description: Seconds per target
-        default: '600'
+        default: '3600'
       jobs:
         description: libFuzzer workers per target
         default: '2'
@@ -25,8 +25,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
-      # Kept short while the repository is private (Actions minutes are billed); raise when public
-      FUZZ_SECONDS: ${{ github.event.inputs.seconds || '600' }}
+      # Per target; must stay well below the job timeout
+      FUZZ_SECONDS: ${{ github.event.inputs.seconds || '3600' }}
       FUZZ_JOBS: ${{ github.event.inputs.jobs || '2' }}
     steps:
       - uses: actions/checkout@v7
