@@ -7,6 +7,7 @@ namespace Snappiest.Internal;
 /// <summary>
 /// Parses the Snappy framing format. Compressed input is buffered until a whole chunk is available, then the chunk
 /// is decoded in one pass: directly into the caller's buffer when it fits, otherwise into an internal buffer.
+/// <see cref="ReadBlock"/> serves the internal buffer itself, for copying to another stream without an extra copy.
 /// </summary>
 /// <remarks>
 /// With parallel options, a run of complete data chunks in the input buffer (a batch of several per thread) is
@@ -70,8 +71,7 @@ internal sealed class SnappyStreamDecompressor : IDisposable
             ExceptionDispatchInfo.Throw(_failure);
         }
 
-        // SnappyStream checks for disposal before calling
-        byte[] input = _input!;
+        int requested = destination.Length;
         int written = 0;
 
         while (!destination.IsEmpty)
@@ -79,13 +79,7 @@ internal sealed class SnappyStreamDecompressor : IDisposable
             SlotSet slots = _slots;
             if (_slot < slots.Count)
             {
-                if (slots.Errors[_slot] is { } error)
-                {
-                    // The chunk failed when it was decoded in a batch: fail now that reading has reached it, and stay failed
-                    slots.Count = _slot = 0;
-                    _failure = error;
-                    ExceptionDispatchInfo.Throw(error);
-                }
+                ThrowIfSlotFailed(slots);
 
                 int length = slots.Lengths[_slot];
                 int count = Math.Min(destination.Length, length - _outputStart);
@@ -103,12 +97,100 @@ internal sealed class SnappyStreamDecompressor : IDisposable
                 continue;
             }
 
+            // When part of the buffer is filled and the next chunk fits an empty one, return: the next read then decodes
+            // it in place instead of through the slot (Stream.CopyTo reads 80KB, a chunk is up to 64KB)
+            if (!DecodeNext(destination, written > 0 ? requested : 0, out int direct))
+            {
+                break;
+            }
+
+            written += direct;
+            destination = destination.Slice(direct);
+        }
+
+        return written;
+    }
+
+    /// <summary>
+    /// Returns the next decoded data in the internal buffer, which stays valid until the next call.
+    /// </summary>
+    /// <returns>The data. Empty means more input is needed.</returns>
+    public ArraySegment<byte> ReadBlock()
+    {
+        if (_failure is not null)
+        {
+            ExceptionDispatchInfo.Throw(_failure);
+        }
+
+        while (true)
+        {
+            SlotSet slots = _slots;
+            if (_slot < slots.Count)
+            {
+                ThrowIfSlotFailed(slots);
+
+                // Slots are adjacent, so full ones (all but the last chunk, normally) form one block
+                int start = (_slot * StreamFormat.MaxChunkDataLength) + _outputStart;
+                int length = slots.Lengths[_slot];
+                int end = start - _outputStart + length;
+                _slot++;
+                while (length == StreamFormat.MaxChunkDataLength && _slot < slots.Count && slots.Errors[_slot] is null)
+                {
+                    length = slots.Lengths[_slot++];
+                    end += length;
+                }
+
+                _outputStart = 0;
+                if (end > start)
+                {
+                    return new ArraySegment<byte>(slots.Output, start, end - start);
+                }
+
+                continue;
+            }
+
+            if (!DecodeNext(default, 0, out _))
+            {
+                return default;
+            }
+        }
+    }
+
+    private void ThrowIfSlotFailed(SlotSet slots)
+    {
+        if (slots.Errors[_slot] is { } error)
+        {
+            // The chunk failed when it was decoded in a batch: fail now that reading has reached it, and stay failed
+            slots.Count = _slot = 0;
+            _failure = error;
+            ExceptionDispatchInfo.Throw(error);
+        }
+    }
+
+    /// <summary>
+    /// Processes buffered input up to and including the next data chunk or batch, once all slots are served. Data goes
+    /// into <paramref name="destination"/> if it fits, otherwise into the slots.
+    /// </summary>
+    /// <param name="destination">Where to decode to.</param>
+    /// <param name="deferUpTo">A single chunk that doesn't fit <paramref name="destination"/> but is no longer than this
+    /// is left unread.</param>
+    /// <param name="written">The number of bytes written to <paramref name="destination"/>.</param>
+    /// <returns><c>false</c> if more input is needed or the next chunk was left unread.</returns>
+    private bool DecodeNext(Span<byte> destination, int deferUpTo, out int written)
+    {
+        // SnappyStream checks for disposal before calling
+        byte[] input = _input!;
+        SlotSet slots = _slots;
+        written = 0;
+
+        while (true)
+        {
             if (_aheadWork is not null)
             {
                 // The batch decoded while these slots were served is next; decode the one after it meanwhile
                 JoinAhead();
                 StartAhead(input);
-                continue;
+                return true;
             }
 
             int available = _inputEnd - _inputStart;
@@ -120,7 +202,7 @@ internal sealed class SnappyStreamDecompressor : IDisposable
                 _skipRemaining -= count;
                 if (_skipRemaining > 0)
                 {
-                    break;
+                    return false;
                 }
 
                 continue;
@@ -131,24 +213,22 @@ internal sealed class SnappyStreamDecompressor : IDisposable
                 // Progress is consumed input, not written bytes: a batch of empty chunks writes nothing, and
                 // `available` is stale after any batch
                 int batchStart = _inputStart;
-                int direct = DecodeBatchInto(input, destination);
+                written = DecodeBatchInto(input, destination);
                 if (_inputStart != batchStart)
                 {
-                    written += direct;
-                    destination = destination.Slice(direct);
-                    continue;
+                    return true;
                 }
 
                 if (DecodeBatch(input))
                 {
                     StartAhead(input);
-                    continue;
+                    return true;
                 }
             }
 
             if (available < StreamFormat.ChunkHeaderLength)
             {
-                break;
+                return false;
             }
 
             uint header = BinaryPrimitives.ReadUInt32LittleEndian(input.AsSpan(_inputStart));
@@ -167,7 +247,7 @@ internal sealed class SnappyStreamDecompressor : IDisposable
 
                     if (available < StreamFormat.ChunkHeaderLength + chunkLength)
                     {
-                        return written;
+                        return false;
                     }
 
                     ReadOnlySpan<byte> chunk = input.AsSpan(_inputStart + StreamFormat.ChunkHeaderLength, chunkLength);
@@ -177,8 +257,11 @@ internal sealed class SnappyStreamDecompressor : IDisposable
                     if (destination.Length >= length)
                     {
                         DecodeChunk(chunkType, chunk, headerLength, destination.Slice(0, length));
-                        written += length;
-                        destination = destination.Slice(length);
+                        written = length;
+                    }
+                    else if (length <= deferUpTo)
+                    {
+                        return false;
                     }
                     else
                     {
@@ -192,7 +275,7 @@ internal sealed class SnappyStreamDecompressor : IDisposable
                     }
 
                     _inputStart += StreamFormat.ChunkHeaderLength + chunkLength;
-                    break;
+                    return true;
                 }
 
                 case StreamFormat.StreamIdentifier:
@@ -203,7 +286,7 @@ internal sealed class SnappyStreamDecompressor : IDisposable
 
                     if (available < StreamFormat.StreamHeader.Length)
                     {
-                        return written;
+                        return false;
                     }
 
                     if (!input.AsSpan(_inputStart, StreamFormat.StreamHeader.Length).SequenceEqual(StreamFormat.StreamHeader))
@@ -224,8 +307,6 @@ internal sealed class SnappyStreamDecompressor : IDisposable
                     break;
             }
         }
-
-        return written;
     }
 
     /// <summary>

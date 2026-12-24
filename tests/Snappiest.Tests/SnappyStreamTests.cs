@@ -24,7 +24,7 @@ public class SnappyStreamTests
     {
         using var decompressor = new SnappyStream(new MemoryStream(compressed), CompressionMode.Decompress);
         using var output = new MemoryStream();
-        decompressor.CopyTo(output, bufferSize);
+        TestData.ReadToEnd(decompressor, output, bufferSize);
         return output.ToArray();
     }
 
