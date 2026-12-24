@@ -261,14 +261,34 @@ public static class Snappy
     /// <summary>
     /// Get the uncompressed data length from a compressed Snappy block.
     /// </summary>
-    /// <param name="input">Compressed snappy block.</param>
+    /// <param name="input">Compressed snappy block. This must be an entire block.</param>
     /// <returns>The length of the uncompressed data in the block.</returns>
-    /// <exception cref="InvalidDataException">The data in <paramref name="input"/> has an invalid length.</exception>
+    /// <exception cref="InvalidDataException">
+    /// The data in <paramref name="input"/> has an invalid length, including a length larger than the rest of
+    /// <paramref name="input"/> could decompress to.
+    /// </exception>
     /// <remarks>
-    /// This is useful for allocating a sufficient output buffer before calling <see cref="Decompress(ReadOnlySpan{byte}, Span{byte})"/>.
+    ///     <para>
+    ///     This is useful for allocating a sufficient output buffer before calling <see cref="Decompress(ReadOnlySpan{byte}, Span{byte})"/>.
+    ///     </para>
+    ///     <para>
+    ///     The returned length is at most about 21 times the size of <paramref name="input"/>, but isn't bound by any
+    ///     application limit. For input from an untrusted source, compare it to the largest size the application accepts
+    ///     before allocating a buffer of that size.
+    ///     </para>
     /// </remarks>
-    public static int GetUncompressedLength(ReadOnlySpan<byte> input) =>
-        VarInt.ReadLength(input, out _);
+    public static int GetUncompressedLength(ReadOnlySpan<byte> input)
+    {
+        int length = VarInt.ReadLength(input, out int headerLength);
+
+        // The densest tag is a 3 byte copy producing 64 bytes. Rounded up, like Snappier.
+        if (length > (((input.Length - headerLength) * 64L) + 2) / 3)
+        {
+            ThrowHelper.ThrowInvalidDataExceptionInvalidLength();
+        }
+
+        return length;
+    }
 
     /// <summary>
     /// Decompress a block of Snappy data. This must be an entire block.
@@ -358,6 +378,27 @@ public static class Snappy
     }
 
     /// <summary>
+    /// Decompress a block of Snappy data. This must be an entire block.
+    /// </summary>
+    /// <param name="input">Data to decompress.</param>
+    /// <param name="output">Buffer writer to receive the decompressed data.</param>
+    /// <param name="options">
+    /// Decompression options. A block declaring more than <see cref="SnappyDecompressionOptions.MaxUncompressedLength"/>
+    /// is rejected before any output is requested from <paramref name="output"/>.
+    /// </param>
+    /// <exception cref="ArgumentNullException"><paramref name="output"/> is null.</exception>
+    /// <exception cref="InvalidDataException">
+    /// Invalid Snappy block, or the uncompressed length is larger than <see cref="SnappyDecompressionOptions.MaxUncompressedLength"/>.
+    /// </exception>
+    public static void Decompress(ReadOnlySequence<byte> input, IBufferWriter<byte> output, SnappyDecompressionOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+
+        ThrowIfTooLong(input, options);
+        Decompress(input, output);
+    }
+
+    /// <summary>
     /// Decompress a block of Snappy data to a new memory buffer. This must be an entire block.
     /// </summary>
     /// <param name="input">Data to decompress.</param>
@@ -400,6 +441,48 @@ public static class Snappy
     }
 
     /// <summary>
+    /// Decompress a block of Snappy data to a new memory buffer. This must be an entire block.
+    /// </summary>
+    /// <param name="input">Data to decompress.</param>
+    /// <param name="options">
+    /// Decompression options. A block declaring more than <see cref="SnappyDecompressionOptions.MaxUncompressedLength"/>
+    /// is rejected before any buffer is allocated.
+    /// </param>
+    /// <returns>An <see cref="IMemoryOwner{T}"/> with the decompressed data. The caller is responsible for disposing this object.</returns>
+    /// <exception cref="InvalidDataException">
+    /// Invalid Snappy block, or the uncompressed length is larger than <see cref="SnappyDecompressionOptions.MaxUncompressedLength"/>.
+    /// </exception>
+    /// <remarks>
+    /// Failing to dispose of the returned <see cref="IMemoryOwner{T}"/> may result in performance loss.
+    /// </remarks>
+    public static IMemoryOwner<byte> DecompressToMemory(ReadOnlySpan<byte> input, SnappyDecompressionOptions options)
+    {
+        ThrowIfTooLong(input, options);
+        return DecompressToMemory(input);
+    }
+
+    /// <summary>
+    /// Decompress a block of Snappy data to a new memory buffer. This must be an entire block.
+    /// </summary>
+    /// <param name="input">Data to decompress.</param>
+    /// <param name="options">
+    /// Decompression options. A block declaring more than <see cref="SnappyDecompressionOptions.MaxUncompressedLength"/>
+    /// is rejected before any buffer is allocated.
+    /// </param>
+    /// <returns>An <see cref="IMemoryOwner{T}"/> with the decompressed data. The caller is responsible for disposing this object.</returns>
+    /// <exception cref="InvalidDataException">
+    /// Invalid Snappy block, or the uncompressed length is larger than <see cref="SnappyDecompressionOptions.MaxUncompressedLength"/>.
+    /// </exception>
+    /// <remarks>
+    /// Failing to dispose of the returned <see cref="IMemoryOwner{T}"/> may result in performance loss.
+    /// </remarks>
+    public static IMemoryOwner<byte> DecompressToMemory(ReadOnlySequence<byte> input, SnappyDecompressionOptions options)
+    {
+        ThrowIfTooLong(input, options);
+        return DecompressToMemory(input);
+    }
+
+    /// <summary>
     /// Decompress a block of Snappy to a new byte array. This must be an entire block.
     /// </summary>
     /// <param name="input">Data to decompress.</param>
@@ -416,6 +499,46 @@ public static class Snappy
         byte[] result = length == 0 ? [] : GC.AllocateUninitializedArray<byte>(length);
         BlockDecompressor.Decompress(input, headerLength, result, length);
         return result;
+    }
+
+    /// <summary>
+    /// Decompress a block of Snappy to a new byte array. This must be an entire block.
+    /// </summary>
+    /// <param name="input">Data to decompress.</param>
+    /// <param name="options">
+    /// Decompression options. A block declaring more than <see cref="SnappyDecompressionOptions.MaxUncompressedLength"/>
+    /// is rejected before any buffer is allocated.
+    /// </param>
+    /// <returns>The decompressed data.</returns>
+    /// <exception cref="InvalidDataException">
+    /// Invalid Snappy block, or the uncompressed length is larger than <see cref="SnappyDecompressionOptions.MaxUncompressedLength"/>.
+    /// </exception>
+    /// <remarks>
+    /// The resulting byte array is allocated on the heap. If possible,
+    /// <see cref="DecompressToMemory(ReadOnlySpan{byte}, SnappyDecompressionOptions)"/> should be used instead since it
+    /// uses a shared buffer pool.
+    /// </remarks>
+    public static byte[] DecompressToArray(ReadOnlySpan<byte> input, SnappyDecompressionOptions options)
+    {
+        ThrowIfTooLong(input, options);
+        return DecompressToArray(input);
+    }
+
+    private static void ThrowIfTooLong(ReadOnlySpan<byte> input, SnappyDecompressionOptions options)
+    {
+        if (options.MaxUncompressedLength is int maximum && VarInt.ReadLength(input, out _) > maximum)
+        {
+            ThrowHelper.ThrowInvalidDataException($"The uncompressed length is larger than the maximum of {maximum} bytes.");
+        }
+    }
+
+    private static void ThrowIfTooLong(ReadOnlySequence<byte> input, SnappyDecompressionOptions options)
+    {
+        // The header may span segments
+        Span<byte> header = stackalloc byte[VarInt.MaxLength];
+        int length = (int)Math.Min(input.Length, header.Length);
+        input.Slice(0, length).CopyTo(header);
+        ThrowIfTooLong(header.Slice(0, length), options);
     }
 
     /// <summary>

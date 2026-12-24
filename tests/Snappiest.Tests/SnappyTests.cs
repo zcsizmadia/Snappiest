@@ -416,7 +416,8 @@ public class SnappyTests
         await Assert.That(() => Snappy.GetUncompressedLength([0x80])).Throws<InvalidDataException>();
         await Assert.That(() => Snappy.GetUncompressedLength([0xFF, 0xFF, 0xFF, 0xFF, 0x0F])).Throws<InvalidDataException>();
         await Assert.That(() => Snappy.GetUncompressedLength([0xFF, 0xFF, 0xFF, 0xFF, 0x10])).Throws<InvalidDataException>();
-        await Assert.That(Snappy.GetUncompressedLength([0xFF, 0xFF, 0xFF, 0xFF, 0x07])).IsEqualTo(int.MaxValue);
+        // Valid header, but no tags that could produce the data
+        await Assert.That(() => Snappy.GetUncompressedLength([0xFF, 0xFF, 0xFF, 0xFF, 0x07])).Throws<InvalidDataException>();
     }
 
     [Test]

@@ -58,8 +58,8 @@ The `dotnet` CLI is at `C:\Program Files\dotnet\dotnet.exe` (not on PATH in Clau
   `scripts/bench-local.ps1` (PowerShell 7) is the Windows equivalent for the user's own runs: sequential, one process
   per file, each pinned to a P-core (an unpinned thread can land on an E-core, where Snappier compression is 3.5x
   slower). Local numbers differ from the README's EPYC ones (Snappier is ~35% slower on the i7-12800H), so label them.
-- .NET 11 benchmarks are left out until .NET 11 is released (the README covers .NET 8 and .NET 10). To bring them
-  back: add `net11.0` to the benchmark project's TargetFrameworks (with an SDK 11 condition while it is a preview),
+- .NET 11 (released 2026-11-10) benchmarks are not back yet (the README covers .NET 8 and .NET 10). To bring them
+  back: add `net11.0` to the benchmark project's TargetFrameworks (no preview condition needed any more),
   and in `scripts/bench-remote.sh` select the installed SDK 11 for `net11.0` (the synced global.json pins SDK 10).
   The commit that removed them shows both parts.
 
@@ -117,7 +117,7 @@ that prefix are redirected to the real output. 256 distinct 1 KB messages: 20% f
 Snappier); repeated tiny blocks pay (jpeg 200-256 B ~25% slower, repeated 1 KB html ~6%), because a perfectly
 predicted branchy slow path beats any branchless loop on repeated data. The earlier "padded tail buffer: no gain"
 verdict was wrong because it was judged on a repeated block; judge tail changes with distinct messages.
-- The scratch (704 B) lives in the `NoInlining` wrapper `DecompressTags`, not in the hot `DecompressCore`: a fixed
+- The scratch (642 B) lives in the `NoInlining` wrapper `DecompressTags`, not in the hot `DecompressCore`: a fixed
   buffer in the hot method added a GS cookie check and stack copies of its pointer parameters (html +7%). The
   wrapper must stay `NoInlining`: inlined into a caller without `SkipLocalsInit` the scratch was zeroed on every
   call (+16-40 ns).

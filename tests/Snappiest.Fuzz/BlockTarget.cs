@@ -27,7 +27,10 @@ internal static class BlockTarget
         }
         catch (InvalidDataException)
         {
-            Check.That(referenceLength is null, "length header rejected, but the spec accepts it");
+            // A readable length is only rejected when the tags could not produce it (64 bytes per 3 byte tag)
+            int tagBytes = input.Length - (Array.FindIndex(input, b => b < 0x80) + 1);
+            Check.That(referenceLength is null || referenceLength > ((tagBytes * 64L) + 2) / 3,
+                "length header rejected, but the spec accepts it");
             ExpectInvalid("DecompressToArray", () => Snappy.DecompressToArray(input));
             ExpectInvalid("TryDecompress", () => Snappy.TryDecompress(input, new byte[16], out _));
             return;
