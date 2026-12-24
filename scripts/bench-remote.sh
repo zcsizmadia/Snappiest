@@ -4,7 +4,7 @@
 #
 # Usage: scripts/bench-remote.sh [host] [framework] [classes] [extra BenchmarkDotNet args...]
 #   host       ssh host to run on; "" or omitted uses $BENCH_HOST (one of the two is required)
-#   framework  net10.0 (default) or net8.0
+#   framework  net10.0 (default)
 #   classes    comma separated: Block,Stream,SmallBlock,Messages,Corpus,Crc (default Block,Stream,SmallBlock,Corpus)
 # Env: BENCH_CORES   physical cores to use (default "33-63", NUMA node 1 on the EPYC host)
 #      BENCH_JOB     BenchmarkDotNet job (default "medium")

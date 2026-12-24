@@ -74,7 +74,6 @@ public class Crc32CTests
         await Assert.That(mismatches).IsEqualTo(0);
     }
 
-#if NET10_0_OR_GREATER
     [Test]
     public async Task Folding256_MatchesSoftware()
     {
@@ -97,9 +96,7 @@ public class Crc32CTests
 
         await Assert.That(mismatches).IsEqualTo(0);
     }
-#endif
 
-#if NET10_0_OR_GREATER
     [Test]
     public async Task Hybrid_MatchesSoftware_AroundBlockBoundaries()
     {
@@ -131,7 +128,6 @@ public class Crc32CTests
 
         await Assert.That(mismatches).IsEqualTo(0);
     }
-#endif
 
     [Test]
     public async Task Append_EqualsWhole()

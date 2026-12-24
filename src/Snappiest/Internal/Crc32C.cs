@@ -10,7 +10,7 @@ namespace Snappiest.Internal;
 /// CRC-32C (Castagnoli), as required by the Snappy framing format.
 /// </summary>
 /// <remarks>
-/// On x64 CPUs with 256-bit carry-less multiply (VPCLMULQDQ, .NET 10+) the data is folded with 256-bit CLMULs; inputs of
+/// On x64 CPUs with 256-bit carry-less multiply (VPCLMULQDQ) the data is folded with 256-bit CLMULs; inputs of
 /// 16000+ bytes also run three CRC32 instruction lanes in the same loop (different execution units, measured 30% faster
 /// than folding alone on Zen 3). Folding alone was
 /// measured 10-23% faster than the CRC32 instruction on Zen 3. Otherwise the CRC32 instruction (SSE4.2, arm64 CRC32)
@@ -52,13 +52,11 @@ internal static class Crc32C
     // Operates on the raw (non-inverted) CRC register
     internal static uint Update(uint state, ReadOnlySpan<byte> source)
     {
-#if NET10_0_OR_GREATER
         // 256-bit carry-less multiply folds two lanes per instruction, faster than the CRC32 instruction
         if (Pclmulqdq.V256.IsSupported && Sse42.X64.IsSupported && source.Length >= 256)
         {
             return source.Length >= HybridBlock ? UpdateHybrid(state, source) : UpdateFolding256(state, source);
         }
-#endif
 
         return IsHardwareAccelerated ? UpdateHardware(state, source) : UpdateSoftware(state, source);
     }
@@ -137,7 +135,6 @@ internal static class Crc32C
         return state;
     }
 
-#if NET10_0_OR_GREATER
     private static readonly Vector256<ulong> s_fold1024x2 = Vector256.Create(
         (ulong)PowerOfX(1024 + 32) << 1, (ulong)PowerOfX(1024 - 32) << 1, (ulong)PowerOfX(1024 + 32) << 1, (ulong)PowerOfX(1024 - 32) << 1);
 
@@ -271,7 +268,6 @@ internal static class Crc32C
 
         return UpdateFolding256(state, MemoryMarshal.CreateReadOnlySpan(ref p, (int)length));
     }
-#endif
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<ulong> Load(ref byte p) => Vector128.LoadUnsafe(ref p).AsUInt64();

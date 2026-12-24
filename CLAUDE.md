@@ -1,6 +1,6 @@
 # Snappiest
 
-High-performance Snappy (raw block + framing format) for .NET 8+, using SIMD and hardware intrinsics on x64 and arm64.
+High-performance Snappy (raw block + framing format) for .NET 10+, using SIMD and hardware intrinsics on x64 and arm64.
 
 ## Goals and rules
 
@@ -13,7 +13,7 @@ High-performance Snappy (raw block + framing format) for .NET 8+, using SIMD and
   Snappy (readable by Snappier and google/snappy), so the compression algorithm may differ from Snappier's. Keep the
   compressed size no worse than Snappier's (enforced by `InteropTests.Block_CompressionRatio_NotWorseThanSnappier`).
   Don't add hidden multithreading to the Snappier-compatible methods; parallelism would be an opt-in extra overload.
-- **net8.0+ only** (targets `net8.0;net10.0`). No netstandard / .NET Framework code paths.
+- **net10.0+ only** (target `net10.0`; 0.9.x was the last version for .NET 8). No netstandard / .NET Framework code paths.
 - **Tests: TUnit only**, coverage at least 90% (currently ~98% line), measured across CPU-feature configurations.
 - License BSD-3-Clause; the hot loops are ports of google/snappy, keep the attribution in LICENSE.
 
@@ -27,7 +27,7 @@ High-performance Snappy (raw block + framing format) for .NET 8+, using SIMD and
   (`-text` in `.gitattributes`: tests compare bytes).
 - `scripts/`: benchmark runners and generators (`bench-remote.sh`, `bench-local.ps1`, `bench-table.mjs`,
   `bench-charts.mjs`), `coverage.sh`, `fuzz.sh`, and `make-badge.mjs` (writes the static badges in `.github/badges/`,
-  e.g. `node scripts/make-badge.mjs .NET "8.0 | 10.0" "#512bd4" .github/badges/dotnet.svg`).
+  e.g. `node scripts/make-badge.mjs .NET "10.0" "#512bd4" .github/badges/dotnet.svg`).
 
 ## Commands
 
@@ -51,15 +51,15 @@ The `dotnet` CLI is at `C:\Program Files\dotnet\dotnet.exe` (not on PATH in Clau
   coverage recording off (worker threads make edges random), but their results are still checked.
   Workflow: `.github/workflows/fuzz-coverage.yml` (weekly + manual, corpus in the Actions cache).
 - Benchmarks: **run on the remote host, not this machine** (the user works on this machine):
-  `scripts/bench-remote.sh [host] [net10.0|net8.0] [Block,Stream,SmallBlock] [BenchmarkDotNet args]`.
+  `scripts/bench-remote.sh [host] [net10.0] [Block,Stream,SmallBlock] [BenchmarkDotNet args]`.
   The host comes from the first argument or `BENCH_HOST` (the reference host is 2x EPYC 7543, 128 threads, AVX2, no AVX-512). The script syncs the repo, builds
   once, and runs one in-process BenchmarkDotNet job per (class, file) pinned to its own physical core on NUMA node 1.
   `BENCH_JOB=short` for quick iteration (about +-10% noise), `medium` (default) for decisions.
   `scripts/bench-local.ps1` (PowerShell 7) is the Windows equivalent for the user's own runs: sequential, one process
   per file, each pinned to a P-core (an unpinned thread can land on an E-core, where Snappier compression is 3.5x
   slower). Local numbers differ from the README's EPYC ones (Snappier is ~35% slower on the i7-12800H), so label them.
-- .NET 11 (released 2026-11-10) benchmarks are not back yet (the README covers .NET 8 and .NET 10). To bring them
-  back: add `net11.0` to the benchmark project's TargetFrameworks (no preview condition needed any more),
+- .NET 11 (released 2026-11-10) benchmarks are not back yet (the README covers .NET 10, plus .NET 8 numbers from
+  0.9.0). To bring them back: add `net11.0` to the benchmark project (`TargetFrameworks`; no preview condition needed),
   and in `scripts/bench-remote.sh` select the installed SDK 11 for `net11.0` (the synced global.json pins SDK 10).
   The commit that removed them shows both parts.
 

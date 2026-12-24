@@ -2,10 +2,10 @@
 
 [![CI](https://github.com/zcsizmadia/Snappiest/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/zcsizmadia/Snappiest/actions/workflows/ci.yml)
 [![NuGet](https://img.shields.io/nuget/v/Snappiest?logo=nuget&label=nuget)](https://www.nuget.org/packages/Snappiest)
-[![.NET 8.0 | 10.0](.github/badges/dotnet.svg)](https://dotnet.microsoft.com/download)
+[![.NET 10.0](.github/badges/dotnet.svg)](https://dotnet.microsoft.com/download)
 [![License: BSD-3-Clause](.github/badges/license.svg)](LICENSE)
 
-High-performance [Snappy](https://github.com/google/snappy) compression for .NET 8 and later, built on SIMD and
+High-performance [Snappy](https://github.com/google/snappy) compression for .NET 10 and later, built on SIMD and
 hardware intrinsics for x64 and arm64.
 
 - **Faster than [Snappier](https://github.com/brantburnett/Snappier)** for both compression and decompression on the
@@ -20,9 +20,9 @@ hardware intrinsics for x64 and arm64.
 Snappier is a solid, widely used port of google/snappy, and Snappiest keeps its API on purpose. A separate library
 exists because the speed comes from changes that don't fit Snappier's constraints:
 
-- **.NET 8 and later only.** Snappier also targets .NET Framework 4.7.2 and .NET Standard 2.0. Snappiest uses
-  `Vector256`, `Pclmulqdq.V256` (on .NET 10), static abstract interface members and other .NET 8+ features in its hot
-  paths, without a second implementation for older runtimes.
+- **.NET 10 and later only.** Snappier also targets .NET 8, .NET Framework 4.7.2 and .NET Standard 2.0. Snappiest uses
+  `Vector256`, `Pclmulqdq.V256`, static abstract interface members and other modern .NET features in its hot paths,
+  without a second implementation for older runtimes. .NET 8 and 9 projects can use Snappiest 0.9.x.
 - **The hot paths are rewritten, not tuned.** The decoder is a port of google/snappy's current branchless loop
   (`DecompressBranchless`) that also covers the last bytes of each block, so small messages don't fall back to a slow
   path; the compressor shortens its match-to-match dependency chain; the CRC-32C for streams combines carry-less
@@ -36,7 +36,8 @@ exists because the speed comes from changes that don't fit Snappier's constraint
   output identical to single-threaded.
 
 What stays the same: the public API (change the namespace and you're done), the data format, and today even the
-compressed bytes (see below). If you need .NET Framework or .NET Standard support, Snappier remains the right choice.
+compressed bytes (see below). If you need .NET Framework or .NET Standard support, Snappier remains the right
+choice.
 
 ## Migrating from Snappier
 
@@ -54,7 +55,7 @@ That's all: `Snappy` and `SnappyStream` have the same members, parameter names a
 Data compressed by either library decompresses with the other. Today the compressed bytes are also identical to
 Snappier 1.3.3's, for blocks and streams (including the opt-in parallel modes, whose output equals single-threaded): both
 use google/snappy's `CompressFragment`. This is checked by the test suite on x64 and arm64 CI runners and was verified on
-.NET 8 and 10 with and without AVX2 and hardware intrinsics. It is not a guarantee, though: the promise is valid Snappy
+.NET 10 with and without AVX2 and hardware intrinsics. It is not a guarantee, though: the promise is valid Snappy
 that is never larger than Snappier's, and a future version may compress differently (for example smaller). Output can
 also differ between machines for both libraries: CPUs with a CRC32 instruction use it as the hash function, others use a
 multiplicative hash. Every output is valid Snappy and decodes everywhere.
@@ -145,7 +146,7 @@ application that needs the last 20-30% at 16+ threads can turn it off with the
 - **Compression** follows google/snappy's `CompressFragment`, with branch-free tag emission, CRC32C hashing, and
   32-byte vector comparison for long matches.
 - **Streams** decode each chunk directly into the caller's buffer when it fits, and verify checksums with hardware
-  CRC-32C: 256-bit carry-less multiply folding on .NET 10 when the CPU has `VPCLMULQDQ`, otherwise the CRC32
+  CRC-32C: 256-bit carry-less multiply folding when the CPU has `VPCLMULQDQ`, otherwise the CRC32
   instruction running three independent streams in parallel (about 3x the throughput of a single chain).
 
 All SIMD paths have scalar fallbacks; the test suite runs with AVX2 disabled and with all hardware intrinsics
@@ -188,7 +189,8 @@ runtimes.
   <img alt="Line chart: opt-in parallel speedup over Snappier by thread count for a 16 MB JSON input on .NET 10" src="docs/benchmarks/parallel-light.svg">
 </picture>
 
-Charts are .NET 10; the tables cover .NET 8 and .NET 10. .NET 11 results are not measured yet.
+Charts are .NET 10; the tables also have .NET 8 results, measured with 0.9.0, the last version to
+support it. .NET 11 results are not measured yet.
 
 #### Raw blocks (`Snappy.Compress` / `Snappy.Decompress`, whole file)
 
