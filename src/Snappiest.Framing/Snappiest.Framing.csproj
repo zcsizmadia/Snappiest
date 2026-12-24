@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageId>Snappiest.Framing</PackageId>
+    <Description>
+      Reads and writes Snappy data in the framings of snappy-java (used by Apache Kafka) and Hadoop, which differ from
+      the official Snappy framing format. Built on Snappiest.
+    </Description>
+    <PackageTags>snappy;compression;kafka;hadoop;xerial;snappy-java</PackageTags>
+    <Copyright>Copyright 2026 zcsizmadia and Snappiest contributors</Copyright>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Snappiest\Snappiest.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\LICENSE" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

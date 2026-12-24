@@ -21,6 +21,7 @@ High-performance Snappy (raw block + framing format) for .NET 10+, using SIMD an
 
 - `src/Snappiest/` library. Hot paths are in `Internal/BlockDecompressor.cs` (port of Google's
   `DecompressBranchless`), `Internal/BlockCompressor.cs` (`CompressFragment`), `Internal/SimdCopy.cs`, `Internal/Crc32C.cs`.
+- `src/Snappiest.Framing/` separate package: snappy-java (Kafka) and Hadoop framing, on Snappiest's public API only.
 - `tests/Snappiest.Tests/` TUnit tests, including interop with the real Snappier package and guard-page tests.
 - `benchmarks/Snappiest.Benchmarks/` BenchmarkDotNet, Snappier as the baseline.
 - `testdata/` shared corpus (see its README for provenance). Its CRLF and no-final-newline files are intentional
@@ -34,7 +35,7 @@ High-performance Snappy (raw block + framing format) for .NET 10+, using SIMD an
 The `dotnet` CLI is at `C:\Program Files\dotnet\dotnet.exe` (not on PATH in Claude Code shells).
 
 - Build: `dotnet build -c Release`
-- Releases: `docs/releasing.md`. Bump `<VersionPrefix>` in `src/Snappiest/Snappiest.csproj` through a PR, then push a
+- Releases: `docs/releasing.md`. Bump `<VersionPrefix>` in `src/Directory.Build.props` through a PR, then push a
   `v<version>` tag; `.github/workflows/release.yml` publishes to nuget.org (trusted publishing) and creates the GitHub
   release.
 - Work on a branch and open a PR; don't commit straight to `main`.
