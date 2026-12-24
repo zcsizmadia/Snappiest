@@ -143,4 +143,20 @@ public class ParallelBenchmarks
         {
         }
     }
+
+    [BenchmarkCategory("StreamDecompressCopyTo"), Benchmark(Baseline = true)]
+    public void StreamDecompressCopyTo_Snappier()
+    {
+        _compressedStream.Position = 0;
+        using var stream = new Snappier.SnappyStream(_compressedStream, System.IO.Compression.CompressionMode.Decompress, true);
+        stream.CopyTo(Stream.Null);
+    }
+
+    [BenchmarkCategory("StreamDecompressCopyTo"), Benchmark]
+    public void StreamDecompressCopyTo_SnappiestParallel()
+    {
+        _compressedStream.Position = 0;
+        using var stream = new SnappyStream(_compressedStream, System.IO.Compression.CompressionMode.Decompress, true, _options);
+        stream.CopyTo(Stream.Null);
+    }
 }

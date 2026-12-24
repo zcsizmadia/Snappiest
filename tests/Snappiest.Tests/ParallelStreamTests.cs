@@ -105,7 +105,7 @@ public class ParallelStreamTests
             ? new SnappyStream(new MemoryStream(compressed), CompressionMode.Decompress)
             : new SnappyStream(new MemoryStream(compressed), CompressionMode.Decompress, leaveOpen: false, Options(threads));
         using var output = new MemoryStream();
-        decompressor.CopyTo(output, readSize);
+        TestData.ReadToEnd(decompressor, output, readSize);
         return output.ToArray();
     }
 
@@ -238,7 +238,10 @@ public class ParallelStreamTests
         // Bytes copied by the read that hits the bad chunk are lost with the exception, so allow one read less
         await Assert.That(sequential).IsGreaterThanOrEqualTo((5 * 65536) - readSize);
         await Assert.That(sequential).IsLessThanOrEqualTo(5 * 65536);
-        await Assert.That(parallel).IsEqualTo(sequential);
+
+        // Not always the same count: single-threaded reads stop at a chunk that fits the next read
+        await Assert.That(parallel).IsGreaterThanOrEqualTo((5 * 65536) - readSize);
+        await Assert.That(parallel).IsLessThanOrEqualTo(5 * 65536);
     }
 
     [Test]

@@ -162,7 +162,7 @@ public class RoundTripFuzzTests
             ? new SnappyStream(new MemoryStream(compressed), CompressionMode.Decompress)
             : new SnappyStream(new MemoryStream(compressed), CompressionMode.Decompress, leaveOpen: false, options);
         using var output = new MemoryStream();
-        decompressor.CopyTo(output, readSize);
+        TestData.ReadToEnd(decompressor, output, readSize);
         return output.ToArray();
     }
 

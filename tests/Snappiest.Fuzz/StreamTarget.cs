@@ -4,13 +4,12 @@ namespace Snappiest.Fuzz;
 
 /// <summary>
 /// <see cref="SnappyStream"/> decompression of arbitrary bytes, single-threaded and parallel, each with two read
-/// patterns (whole input available and large reads; input trickling in and small, odd-sized reads).
+/// patterns (whole input available and large reads; input trickling in and small, odd-sized reads) and with CopyTo.
 /// </summary>
 /// <remarks>
 /// Every run must agree with <see cref="ReferenceFraming"/> on success or failure, a success must give its bytes, and
-/// a failure must have returned a prefix of the bytes of the chunks before the bad one. For the same read pattern,
-/// the parallel decoder must return exactly what the single-threaded one does, up to the same failure point.
-/// The only exception allowed is <see cref="InvalidDataException"/>.
+/// a failure must have returned a prefix of the bytes of the chunks before the bad one. CopyTo must write all of those
+/// bytes. The only exception allowed is <see cref="InvalidDataException"/>.
 /// </remarks>
 internal static class StreamTarget
 {
@@ -43,8 +42,33 @@ internal static class StreamTarget
                 $"{name}: returned bytes that differ from the spec decoder ({outcome.Output.Length} vs {expected.Length})");
         }
 
-        Check.That(bulk.Output.AsSpan().SequenceEqual(bulkParallel.Output), "bulk: parallel output differs from single-threaded");
-        Check.That(small.Output.AsSpan().SequenceEqual(smallParallel.Output), "small: parallel output differs from single-threaded");
+        foreach (bool trickle in new[] { false, true })
+        {
+            Outcome copy = Copy(input, options: null, trickle);
+            Outcome copyParallel = Coverage.Untraced(() => Copy(input, Parallel, trickle));
+            Check.That(copy.Failed == invalid && copyParallel.Failed == invalid, $"CopyTo: accepts or rejects unlike the spec ({error})");
+            Check.That(expected.AsSpan().SequenceEqual(copy.Output), "CopyTo: output differs from the spec decoder");
+            Check.That(expected.AsSpan().SequenceEqual(copyParallel.Output), "CopyTo parallel: output differs from the spec decoder");
+        }
+    }
+
+    private static Outcome Copy(byte[] input, SnappyParallelOptions? options, bool trickle)
+    {
+        using Stream source = trickle ? new TrickleStream(input, 3000) : new MemoryStream(input, writable: false);
+        using SnappyStream stream = options is null
+            ? new SnappyStream(source, CompressionMode.Decompress, leaveOpen: true)
+            : new SnappyStream(source, CompressionMode.Decompress, leaveOpen: true, options);
+
+        var output = new MemoryStream();
+        try
+        {
+            stream.CopyTo(output);
+            return new Outcome(output.ToArray(), false);
+        }
+        catch (InvalidDataException)
+        {
+            return new Outcome(output.ToArray(), true);
+        }
     }
 
     private static Outcome Decode(byte[] input, SnappyParallelOptions? options, bool small)

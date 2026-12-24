@@ -182,7 +182,7 @@ public class InteropTests
         compressed.Position = 0;
         using var decompressor = new SnappyStream(compressed, CompressionMode.Decompress);
         using var output = new MemoryStream();
-        decompressor.CopyTo(output, 777);
+        TestData.ReadToEnd(decompressor, output, 777);
 
         await Assert.That(TestData.Same(input, output.ToArray())).IsTrue();
     }

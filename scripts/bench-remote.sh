@@ -5,7 +5,7 @@
 # Usage: scripts/bench-remote.sh [host] [framework] [classes] [extra BenchmarkDotNet args...]
 #   host       ssh host to run on; "" or omitted uses $BENCH_HOST (one of the two is required)
 #   framework  net10.0 (default)
-#   classes    comma separated: Block,Stream,SmallBlock,Messages,Corpus,Crc (default Block,Stream,SmallBlock,Corpus)
+#   classes    comma separated: Block,Stream,StreamCopy,SmallBlock,Messages,Corpus,Crc (default Block,Stream,SmallBlock,Corpus)
 # Env: BENCH_CORES   physical cores to use (default "33-63", NUMA node 1 on the EPYC host)
 #      BENCH_JOB     BenchmarkDotNet job (default "medium")
 #      BENCH_ENV     extra environment for the benchmark processes, e.g. "DOTNET_EnableAVX2=0"
@@ -62,6 +62,7 @@ for cls in "${CLS[@]}"; do
   case "$cls" in
     Block)      for f in $ALL_FILES; do JOBS+=("BlockBenchmarks|$f"); done ;;
     Stream)     for f in alice29.txt fireworks.jpeg html_x_4 urls.10K json_api.json events.ndjson; do JOBS+=("StreamBenchmarks|$f"); done ;;
+    StreamCopy) for f in fireworks.jpeg html_x_4 json_api.json events.ndjson; do JOBS+=("StreamCopyBenchmarks|$f"); done ;;
     SmallBlock) for f in html fireworks.jpeg; do JOBS+=("SmallBlockBenchmarks|$f"); done ;;
     Messages)   JOBS+=("MessageMixBenchmarks|") ;;
     Corpus)     JOBS+=("CorpusBenchmarks|") ;;
