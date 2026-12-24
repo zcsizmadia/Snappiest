@@ -329,6 +329,93 @@ public sealed class SnappyStream : Stream
         }
     }
 
+    /// <summary>
+    /// Decompresses the rest of the stream into <paramref name="destination"/>.
+    /// </summary>
+    /// <param name="destination">Stream to receive the decompressed data.</param>
+    /// <param name="bufferSize">Not used: decompressed chunks are written directly, usually 64KB or a multiple of it at a time.</param>
+    public override void CopyTo(Stream destination, int bufferSize)
+    {
+        ValidateCopyToArguments(destination, bufferSize);
+        EnsureDecompressionMode();
+        EnsureNotDisposed();
+
+        SnappyStreamDecompressor decompressor = _decompressor!;
+        while (true)
+        {
+            ArraySegment<byte> block = decompressor.ReadBlock();
+            if (block.Count > 0)
+            {
+                destination.Write(block.Array!, block.Offset, block.Count);
+                EnsureNotDisposed();
+                continue;
+            }
+
+            int bytes = _stream.Read(decompressor.GetInputBuffer().Span);
+            if (bytes <= 0)
+            {
+                decompressor.Complete();
+                return;
+            }
+
+            decompressor.CommitInput(bytes);
+        }
+    }
+
+    /// <summary>
+    /// Decompresses the rest of the stream into <paramref name="destination"/>.
+    /// </summary>
+    /// <param name="destination">Stream to receive the decompressed data.</param>
+    /// <param name="bufferSize">Not used: decompressed chunks are written directly, usually 64KB or a multiple of it at a time.</param>
+    /// <param name="cancellationToken">Token to cancel the operation.</param>
+    public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken)
+    {
+        ValidateCopyToArguments(destination, bufferSize);
+        EnsureDecompressionMode();
+        EnsureNotDisposed();
+
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled(cancellationToken);
+        }
+
+        AsyncOperationStarting();
+        return CopyToAsyncCore(destination, cancellationToken);
+    }
+
+    // Called after AsyncOperationStarting
+    private async Task CopyToAsyncCore(Stream destination, CancellationToken cancellationToken)
+    {
+        try
+        {
+            SnappyStreamDecompressor decompressor = _decompressor!;
+            while (true)
+            {
+                ArraySegment<byte> block = decompressor.ReadBlock();
+                if (block.Count > 0)
+                {
+                    await destination.WriteAsync(block.AsMemory(), cancellationToken).ConfigureAwait(false);
+                    EnsureNotDisposed();
+                    continue;
+                }
+
+                int bytes = await _stream!.ReadAsync(decompressor.GetInputBuffer(), cancellationToken).ConfigureAwait(false);
+                EnsureNotDisposed();
+                if (bytes <= 0)
+                {
+                    decompressor.Complete();
+                    return;
+                }
+
+                decompressor.CommitInput(bytes);
+            }
+        }
+        finally
+        {
+            AsyncOperationCompleting();
+        }
+    }
+
     /// <inheritdoc />
     public override void Write(byte[] buffer, int offset, int count)
     {

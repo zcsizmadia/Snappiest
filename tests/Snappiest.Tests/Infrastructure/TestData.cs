@@ -17,6 +17,17 @@ internal static class TestData
 
     public static bool Same(ReadOnlyMemory<byte> expected, ReadOnlyMemory<byte> actual) => expected.Span.SequenceEqual(actual.Span);
 
+    /// <summary>Reads to the end with reads of <paramref name="readSize"/> bytes (SnappyStream.CopyTo doesn't call Read).</summary>
+    public static void ReadToEnd(Stream source, Stream output, int readSize)
+    {
+        byte[] buffer = new byte[readSize];
+        int read;
+        while ((read = source.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            output.Write(buffer, 0, read);
+        }
+    }
+
     /// <summary>Data with runs and repeats of varying lengths, similar to the generator in Snappier's tests.</summary>
     public static byte[] Generate(Random random, int length, int alphabetBits = 8)
     {
