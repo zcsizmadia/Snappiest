@@ -93,6 +93,9 @@ using IMemoryOwner<byte> owner = Snappy.CompressToMemory(data);
 // Untrusted data: reject blocks that declare more than 16 MB, before any buffer is allocated
 var limit = new SnappyDecompressionOptions { MaxUncompressedLength = 16 * 1024 * 1024 };
 byte[] checkedData = Snappy.DecompressToArray(compressed, limit);
+
+// Check a block without decompressing it, without exceptions or allocations
+bool valid = Snappy.IsValid(compressed);
 ```
 
 ### Streams

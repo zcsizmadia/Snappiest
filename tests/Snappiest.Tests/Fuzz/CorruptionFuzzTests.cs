@@ -79,6 +79,11 @@ public class CorruptionFuzzTests
                 continue;
             }
 
+            if (Snappy.IsValid(corrupt) != decoded)
+            {
+                harness.Fail($"block: IsValid says {!decoded}, Decompress says {decoded}", corrupt);
+            }
+
             // Validate (no output) must reach the same verdict as decoding
             try
             {

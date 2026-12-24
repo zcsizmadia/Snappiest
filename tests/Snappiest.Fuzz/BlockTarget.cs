@@ -46,6 +46,7 @@ internal static class BlockTarget
 
         byte[]? expected = ReferenceDecoder.Decode(input, out string why);
 
+        Check.That(Snappy.IsValid(input) == expected is not null, $"IsValid disagrees with the referee: {why}");
         Verify("DecompressToArray", expected, why, () => Snappy.DecompressToArray(input));
         Verify("Decompress(guarded, end)", expected, why, () => DecompressGuarded(input, declared, alignToEnd: true));
         Verify("Decompress(guarded, start)", expected, why, () => DecompressGuarded(input, declared, alignToEnd: false));

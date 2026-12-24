@@ -279,16 +279,52 @@ public static class Snappy
     /// </remarks>
     public static int GetUncompressedLength(ReadOnlySpan<byte> input)
     {
-        int length = VarInt.ReadLength(input, out int headerLength);
-
-        // The densest tag is a 3 byte copy producing 64 bytes. Rounded up, like Snappier.
-        if (length > (((input.Length - headerLength) * 64L) + 2) / 3)
+        if (!TryGetUncompressedLength(input, out int length))
         {
             ThrowHelper.ThrowInvalidDataExceptionInvalidLength();
         }
 
         return length;
     }
+
+    /// <summary>
+    /// Attempt to get the uncompressed data length from a compressed Snappy block.
+    /// </summary>
+    /// <param name="input">Compressed snappy block. This must be an entire block.</param>
+    /// <param name="length">The length of the uncompressed data in the block, or 0 if it is invalid.</param>
+    /// <returns><c>true</c> if the length is valid, <c>false</c> where <see cref="GetUncompressedLength"/> throws.</returns>
+    /// <remarks>
+    /// Only the length is checked. Use <see cref="IsValid"/> to check the whole block.
+    /// </remarks>
+    public static bool TryGetUncompressedLength(ReadOnlySpan<byte> input, out int length)
+    {
+        // The densest tag is a 3 byte copy producing 64 bytes. Rounded up, like Snappier.
+        if (VarInt.TryRead(input, out uint value, out int headerLength) != OperationStatus.Done
+            || value > int.MaxValue
+            || value > (((input.Length - headerLength) * 64L) + 2) / 3)
+        {
+            length = 0;
+            return false;
+        }
+
+        length = (int)value;
+        return true;
+    }
+
+    /// <summary>
+    /// Check whether the input is a complete, valid Snappy block, without decompressing it.
+    /// </summary>
+    /// <param name="input">Data to check.</param>
+    /// <returns><c>true</c> if the block can be decompressed, <c>false</c> if decompressing it would throw
+    /// <see cref="InvalidDataException"/>.</returns>
+    /// <remarks>
+    /// This reads the whole structure of the block but allocates nothing. Raw Snappy blocks have no checksum, so a valid
+    /// block may still hold changed data. When the data is needed anyway, decompressing it directly is cheaper than
+    /// checking it first.
+    /// </remarks>
+    public static bool IsValid(ReadOnlySpan<byte> input) =>
+        TryGetUncompressedLength(input, out int length)
+        && BlockDecompressor.Validate(input, VarInt.GetByteCount(input), length);
 
     /// <summary>
     /// Decompress a block of Snappy data. This must be an entire block.
