@@ -1,0 +1,55 @@
+name: Benchmark
+
+# Benchmarks against Snappier on GitHub-hosted runners, mainly for arm64 (no arm64 machine is available otherwise).
+# Shared runners are noisy: good for first numbers and large differences, not for tuning decisions. Compare only
+# results from the same job, since every job can get a different machine.
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: Runner
+        type: choice
+        options: [ubuntu-24.04-arm, ubuntu-latest]
+        default: ubuntu-24.04-arm
+      classes:
+        description: Benchmark classes (JSON array of Block, Stream, SmallBlock, Messages, Crc)
+        default: '["Block", "Stream", "SmallBlock", "Messages", "Crc"]'
+      job:
+        description: BenchmarkDotNet job
+        type: choice
+        options: [medium, short]
+        default: medium
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    name: ${{ matrix.class }} (${{ inputs.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        class: ${{ fromJSON(inputs.classes) }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 120
+    env:
+      BENCH_CLASS: ${{ matrix.class }}
+      BENCH_JOB: ${{ inputs.job }}
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: 1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Benchmark
+        shell: bash
+        run: |
+          mkdir -p bench-results
+          scripts/bench-ci.sh "$BENCH_CLASS" "$BENCH_JOB" | tee bench-results/tables.md
+          cat bench-results/tables.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: benchmark-${{ inputs.runner }}-${{ matrix.class }}
+          path: bench-results/

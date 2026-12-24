@@ -58,6 +58,9 @@ The `dotnet` CLI is at `C:\Program Files\dotnet\dotnet.exe` (not on PATH in Clau
   `scripts/bench-local.ps1` (PowerShell 7) is the Windows equivalent for the user's own runs: sequential, one process
   per file, each pinned to a P-core (an unpinned thread can land on an E-core, where Snappier compression is 3.5x
   slower). Local numbers differ from the README's EPYC ones (Snappier is ~35% slower on the i7-12800H), so label them.
+- arm64 benchmarks: `.github/workflows/benchmark.yml` (manual, GitHub-hosted runner, `scripts/bench-ci.sh`), e.g.
+  `gh workflow run benchmark.yml -f classes='["Crc"]'`. Shared runners are noisy: use them for first numbers and large
+  differences, and compare only results from the same job.
 - .NET 11 (released 2026-11-10) benchmarks are not back yet (the README covers .NET 10, plus .NET 8 numbers from
   0.9.0). To bring them back: add `net11.0` to the benchmark project (`TargetFrameworks`; no preview condition needed),
   and in `scripts/bench-remote.sh` select the installed SDK 11 for `net11.0` (the synced global.json pins SDK 10).
