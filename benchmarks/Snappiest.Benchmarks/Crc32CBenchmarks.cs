@@ -24,8 +24,6 @@ public class Crc32CBenchmarks
     [Benchmark]
     public uint Folding() => Crc32C.UpdateFolding(~0u, _data);
 
-#if NET10_0_OR_GREATER
     [Benchmark]
     public uint Folding256() => System.Runtime.Intrinsics.X86.Pclmulqdq.V256.IsSupported ? Crc32C.UpdateFolding256(~0u, _data) : 0;
-#endif
 }

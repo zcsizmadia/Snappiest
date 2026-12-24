@@ -5,7 +5,7 @@
 # is about 3.5x slower there), so every process is pinned to one P-core. Runs are sequential on purpose: parallel
 # runs share turbo budget, caches and memory bandwidth, which the remote script avoids with NUMA-separate cores.
 #
-# Usage: scripts/bench-local.ps1 [-Framework net10.0|net8.0] [-Classes Block,Stream,...] [-Job medium] [-Files a,b]
+# Usage: scripts/bench-local.ps1 [-Framework net10.0] [-Classes Block,Stream,...] [-Job medium] [-Files a,b]
 #                                [-Cpu 2,4,6] [-NoBuild] [-BdnArgs '--runtimes','net10.0']
 #   Classes  Block, Stream, SmallBlock, Messages, Corpus, Crc (default Block,Stream,SmallBlock,Corpus)
 #   Files    restrict the per-file classes (Block, Stream, SmallBlock) to these corpus files
