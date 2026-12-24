@@ -140,6 +140,17 @@ decompressing. With as many threads as cores, the thread pool's hill climbing so
 application that needs the last 20-30% at 16+ threads can turn it off with the
 `System.Threading.ThreadPool.HillClimbing.Disable` runtime setting.
 
+### Kafka and Hadoop framing
+
+`SnappyStream` uses the official Snappy framing format. snappy-java (used by Apache Kafka) and Hadoop have their own; the
+separate package `Snappiest.Framing` reads and writes both:
+
+```csharp
+using Snappiest.Framing;
+
+using var snappy = new FramedSnappyStream(stream, CompressionMode.Decompress, SnappyFraming.Hadoop); // or SnappyJava
+```
+
 ## How it is fast
 
 - **Decompression** is a port of the branchless decoder from google/snappy 1.3: tags decode through a lookup table

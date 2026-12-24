@@ -17,10 +17,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Snappiest\Snappiest.csproj" />
+    <ProjectReference Include="..\..\src\Snappiest.Framing\Snappiest.Framing.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <None Include="..\..\testdata\*" LinkBase="TestData" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\testdata\framing\*" LinkBase="TestData\framing" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
