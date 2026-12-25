@@ -61,7 +61,8 @@ internal static unsafe class BlockCompressor
     /// Compresses <paramref name="input"/> as a complete Snappy block, including the length header.
     /// </summary>
     /// <returns><c>false</c> if <paramref name="output"/> is too small.</returns>
-    public static bool TryCompress(ReadOnlySpan<byte> input, Span<byte> output, out int bytesWritten)
+    public static bool TryCompress<TLevel>(ReadOnlySpan<byte> input, Span<byte> output, out int bytesWritten)
+        where TLevel : struct, IFragmentCompressor
     {
         bytesWritten = 0;
         if (output.Length < VarInt.GetByteCount((uint)input.Length))
@@ -79,7 +80,7 @@ internal static unsafe class BlockCompressor
             int fragmentWritten;
             if (remaining.Length >= MaxFragmentLength(fragment.Length))
             {
-                fragmentWritten = CompressFragment(fragment, remaining);
+                fragmentWritten = TLevel.Compress(fragment, remaining);
             }
             else
             {
@@ -87,7 +88,7 @@ internal static unsafe class BlockCompressor
                 byte[] scratch = System.Buffers.ArrayPool<byte>.Shared.Rent(MaxFragmentLength(fragment.Length));
                 try
                 {
-                    fragmentWritten = CompressFragment(fragment, scratch);
+                    fragmentWritten = TLevel.Compress(fragment, scratch);
                     if (fragmentWritten > remaining.Length)
                     {
                         return false;
@@ -532,7 +533,7 @@ internal static unsafe class BlockCompressor
 
     // In the main loop: may read 15 bytes past the literal and write 15 bytes past the output
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static byte* EmitLiteralFast(byte* op, byte* literal, nint length)
+    internal static byte* EmitLiteralFast(byte* op, byte* literal, nint length)
     {
         nint n = length - 1;
         if (length <= 16)
@@ -556,7 +557,7 @@ internal static unsafe class BlockCompressor
         return end;
     }
 
-    private static byte* EmitLiteralSlow(byte* op, byte* literal, nint length)
+    internal static byte* EmitLiteralSlow(byte* op, byte* literal, nint length)
     {
         op = EmitLiteralTag(op, length - 1);
         Buffer.MemoryCopy(literal, op, length, length);
@@ -582,7 +583,7 @@ internal static unsafe class BlockCompressor
 
     // length in [4, 12)
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static byte* EmitCopyLessThan12(byte* op, nuint offset, nuint length)
+    internal static byte* EmitCopyLessThan12(byte* op, nuint offset, nuint length)
     {
         // Branch free choice between copy-1 and copy-2: offset < 2048 is hard to predict. Starting from the
         // copy-2 tag, the mask adds what turns it into copy-1: offset bits 8-10 and the tag and length bias.
@@ -605,7 +606,7 @@ internal static unsafe class BlockCompressor
 
     // length >= 12
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static byte* EmitCopy(byte* op, nuint offset, nuint length)
+    internal static byte* EmitCopy(byte* op, nuint offset, nuint length)
     {
         // Emit 64 byte copies, keeping at least 4 bytes for the last one
         while (length >= 68)

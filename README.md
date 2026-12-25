@@ -113,6 +113,35 @@ using var decompressor = new SnappyStream(compressedStream, CompressionMode.Deco
 decompressor.CopyTo(destination);
 ```
 
+### Smaller output (opt-in)
+
+`SnappyCompressionLevel.Smaller` searches for longer matches, like level 2 of google/snappy (which calls it
+experimental). The output is ordinary Snappy data that any reader accepts.
+
+```csharp
+var options = new SnappyCompressionOptions { Level = SnappyCompressionLevel.Smaller };
+
+byte[] compressed = Snappy.CompressToArray(data, options);
+using var writer = new SnappyStream(file, options);
+
+// Together with several threads (see below)
+var both = new SnappyCompressionOptions { Level = SnappyCompressionLevel.Smaller, Parallel = SnappyParallelOptions.Default };
+```
+
+Compared with the default level (.NET 10, EPYC 7543):
+
+| File | Compressed size | Compression time | Decompression time |
+| --- | ---: | ---: | ---: |
+| `kppkn.gtb` | -17.2% | 1.59x | 0.75x |
+| `alice29.txt` | -9.6% | 1.69x | 0.89x |
+| `html` | -7.0% | 1.67x | 0.90x |
+| `urls.10K` | -5.1% | 1.47x | 0.94x |
+| `json_api.json` | -3.6% | 1.63x | 0.96x |
+| `fireworks.jpeg` | 0% | 8.0x | 0.99x |
+
+It suits data that is written once and read often. Don't use it for data that is already compressed: it finds nothing
+and gives up much later than the default level. The default level and all Snappier-compatible members are unchanged.
+
 ### Parallel compression and decompression (opt-in)
 
 Snappy compresses 64KB fragments (blocks) and chunks (streams) independently, so large inputs can use several
