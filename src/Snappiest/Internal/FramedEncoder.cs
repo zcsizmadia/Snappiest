@@ -17,6 +17,10 @@ internal sealed class FramedEncoder(SnappyFraming framing) : IDisposable
         FramedDecoder.JavaHeaderLength + (2 * LengthBytes) + Snappy.GetMaxCompressedLength(BlockSize));
 
     private int _buffered;
+
+    // How much of the buffers was used, to clear before they are returned
+    private int _inputUsed;
+    private int _outputUsed;
     private bool _started;
 
     /// <summary>Takes some of <paramref name="source"/> and returns how much, with a framed block if one is complete.</summary>
@@ -31,6 +35,7 @@ internal sealed class FramedEncoder(SnappyFraming framing) : IDisposable
         int count = Math.Min(source.Length, BlockSize - _buffered);
         source.Slice(0, count).CopyTo(_input.AsSpan(_buffered));
         _buffered += count;
+        _inputUsed = Math.Max(_inputUsed, _buffered);
         output = _buffered == BlockSize ? Flush() : default;
         return count;
     }
@@ -85,6 +90,7 @@ internal sealed class FramedEncoder(SnappyFraming framing) : IDisposable
 
         _started = true;
         int compressed = Snappy.Compress(block, output.Slice(position + LengthBytes));
+        _outputUsed = Math.Max(_outputUsed, position + LengthBytes + compressed);
         BinaryPrimitives.WriteInt32BigEndian(output.Slice(position), compressed);
         return _output.AsMemory(0, position + LengthBytes + compressed);
     }
@@ -93,8 +99,8 @@ internal sealed class FramedEncoder(SnappyFraming framing) : IDisposable
     {
         if (_input is not null)
         {
-            ArrayPool<byte>.Shared.Return(_input);
-            ArrayPool<byte>.Shared.Return(_output!);
+            PooledBuffer.Return(_input, _inputUsed);
+            PooledBuffer.Return(_output!, _outputUsed);
             _input = null;
             _output = null;
         }

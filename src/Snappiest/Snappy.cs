@@ -141,7 +141,7 @@ public static class Snappy
         {
             if (scratch is not null)
             {
-                ArrayPool<byte>.Shared.Return(scratch);
+                PooledBuffer.Return(scratch, BlockCompressor.BlockSize);
             }
         }
     }
@@ -161,7 +161,7 @@ public static class Snappy
         // Cannot fail: the buffer has the maximum compressed length
         BlockCompressor.TryCompress<FastestLevel>(input, buffer, out int length);
 
-        return new PooledMemoryOwner(buffer, length);
+        return new PooledMemoryOwner(buffer, length, length);
     }
 
     /// <summary>
@@ -246,7 +246,8 @@ public static class Snappy
         // Cannot fail: the buffer has the maximum compressed length
         ParallelBlockCompressor.TryCompress<FastestLevel>(input, buffer, options, out int length);
 
-        return new PooledMemoryOwner(buffer, length);
+        // Parallel compression leaves fragments after the end of the result
+        return new PooledMemoryOwner(buffer, length, options.MaxDegreeOfParallelism > 1 ? buffer.Length : length);
     }
 
     /// <summary>
@@ -362,7 +363,7 @@ public static class Snappy
         // Cannot fail: the buffer has the maximum compressed length
         TryCompress(input, buffer, out int length, options);
 
-        return new PooledMemoryOwner(buffer, length);
+        return new PooledMemoryOwner(buffer, length, options.Parallel is null ? length : buffer.Length);
     }
 
     /// <summary>
@@ -509,7 +510,7 @@ public static class Snappy
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buffer);
+            PooledBuffer.Return(buffer, length);
         }
 
         bytesWritten = output.Length;
@@ -582,11 +583,11 @@ public static class Snappy
         }
         catch
         {
-            ArrayPool<byte>.Shared.Return(buffer);
+            PooledBuffer.Return(buffer, length);
             throw;
         }
 
-        return new PooledMemoryOwner(buffer, length);
+        return new PooledMemoryOwner(buffer, length, length);
     }
 
     /// <summary>
@@ -716,7 +717,7 @@ public static class Snappy
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buffer);
+            PooledBuffer.Return(buffer, length);
         }
     }
 
@@ -765,7 +766,7 @@ public static class Snappy
         {
             if (_rented is not null)
             {
-                ArrayPool<byte>.Shared.Return(_rented);
+                PooledBuffer.Return(_rented, Span.Length);
             }
         }
     }
