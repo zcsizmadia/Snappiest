@@ -240,7 +240,7 @@ internal sealed class SnappyStreamDecompressor : IDisposable
                 case StreamFormat.CompressedData:
                 case StreamFormat.UncompressedData:
                 {
-                    if (chunkLength < StreamFormat.ChecksumLength || chunkLength > StreamFormat.MaxDataChunkLength)
+                    if (!IsValidChunkLength(chunkType, chunkLength))
                     {
                         ThrowHelper.ThrowInvalidDataException("Invalid chunk length.");
                     }
@@ -308,6 +308,83 @@ internal sealed class SnappyStreamDecompressor : IDisposable
             }
         }
     }
+
+    /// <summary>
+    /// Whether a read needs more input before it can return data (or fail). For zero-byte reads, which wait for data:
+    /// skips chunks without data, but decodes nothing.
+    /// </summary>
+    public bool NeedsInput()
+    {
+        if (_failure is not null || _slot < _slots.Count || _aheadWork is not null)
+        {
+            return false;
+        }
+
+        byte[] input = _input!;
+        while (true)
+        {
+            int available = _inputEnd - _inputStart;
+            if (_skipRemaining > 0)
+            {
+                int count = (int)Math.Min(available, _skipRemaining);
+                _inputStart += count;
+                _skipRemaining -= count;
+                if (_skipRemaining > 0)
+                {
+                    return true;
+                }
+
+                continue;
+            }
+
+            if (available < StreamFormat.ChunkHeaderLength)
+            {
+                return true;
+            }
+
+            uint header = BinaryPrimitives.ReadUInt32LittleEndian(input.AsSpan(_inputStart));
+            byte chunkType = (byte)header;
+            int chunkLength = (int)(header >> 8);
+            switch (chunkType)
+            {
+                case StreamFormat.CompressedData or StreamFormat.UncompressedData:
+                    return IsValidChunkLength(chunkType, chunkLength) && available < StreamFormat.ChunkHeaderLength + chunkLength;
+
+                case StreamFormat.StreamIdentifier:
+                    ReadOnlySpan<byte> expected = StreamFormat.StreamHeader;
+                    if (chunkLength != expected.Length - StreamFormat.ChunkHeaderLength)
+                    {
+                        return false; // the next read reports it
+                    }
+
+                    if (available < expected.Length)
+                    {
+                        return true;
+                    }
+
+                    if (!input.AsSpan(_inputStart, expected.Length).SequenceEqual(expected))
+                    {
+                        return false;
+                    }
+
+                    _inputStart += expected.Length;
+                    break;
+
+                case < StreamFormat.MinSkippable:
+                    return false;
+
+                default:
+                    _inputStart += StreamFormat.ChunkHeaderLength;
+                    _skipRemaining = chunkLength;
+                    break;
+            }
+        }
+    }
+
+    private static bool IsValidChunkLength(byte chunkType, int chunkLength) =>
+        chunkLength >= StreamFormat.ChecksumLength
+        && (chunkLength <= StreamFormat.MaxDataChunkLength
+            || (chunkType == StreamFormat.CompressedData && chunkLength <= StreamFormat.MaxInefficientChunkLength));
 
     /// <summary>
     /// Decodes a run of complete data chunks at the head of the input concurrently, straight into
@@ -563,6 +640,17 @@ internal sealed class SnappyStreamDecompressor : IDisposable
             input.AsSpan(_inputStart, _inputEnd - _inputStart).CopyTo(input);
             _inputEnd -= _inputStart;
             _inputStart = 0;
+        }
+
+        if (_inputEnd == input.Length)
+        {
+            // An inefficient chunk that is longer than the buffer: double it as the data arrives
+            byte[] larger = ArrayPool<byte>.Shared.Rent(2 * input.Length);
+            input.AsSpan(_inputStart, _inputEnd - _inputStart).CopyTo(larger);
+            _inputEnd -= _inputStart;
+            _inputStart = 0;
+            ArrayPool<byte>.Shared.Return(input);
+            _input = input = larger;
         }
 
         return input.AsMemory(_inputEnd);

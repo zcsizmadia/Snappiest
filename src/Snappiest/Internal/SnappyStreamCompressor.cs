@@ -49,6 +49,12 @@ internal sealed class SnappyStreamCompressor : IDisposable
     private bool _headerWritten;
     private bool _disposed;
 
+    /// <summary>
+    /// A write to the base stream failed or was cancelled. Its data is lost, so writing more would produce a stream that
+    /// looks complete but isn't.
+    /// </summary>
+    public bool Failed { get; private set; }
+
     public SnappyStreamCompressor(SnappyParallelOptions? parallel = null, SnappyCompressionLevel level = SnappyCompressionLevel.Fastest)
     {
         _level = level;
@@ -95,6 +101,7 @@ internal sealed class SnappyStreamCompressor : IDisposable
             }
             catch
             {
+                Failed = true;
                 AbandonPending();
                 throw;
             }
@@ -106,7 +113,7 @@ internal sealed class SnappyStreamCompressor : IDisposable
     public bool TryBuffer(ReadOnlySpan<byte> input)
     {
         // The header is written first, so the buffers exist
-        if (!_headerWritten || _outputLength != 0 || _pending is not null || input.Length >= BatchInputSize - _inputLength)
+        if (Failed || !_headerWritten || _outputLength != 0 || _pending is not null || input.Length >= BatchInputSize - _inputLength)
         {
             return false;
         }
@@ -141,6 +148,7 @@ internal sealed class SnappyStreamCompressor : IDisposable
         }
         catch
         {
+            Failed = true;
             AbandonPending();
             throw;
         }
@@ -153,16 +161,14 @@ internal sealed class SnappyStreamCompressor : IDisposable
 
         try
         {
-            // Nothing is pending here (writes join their batches), so this only writes leftovers of a failed write
-            JoinPending();
-            WriteOutput(stream);
-
+            // Writes join their batches and write their output, so only buffered input can be left
             CompressPending();
             JoinPending();
             WriteOutput(stream);
         }
         catch
         {
+            Failed = true;
             AbandonPending();
             throw;
         }
@@ -175,15 +181,13 @@ internal sealed class SnappyStreamCompressor : IDisposable
 
         try
         {
-            JoinPending();
-            await WriteOutputAsync(stream, cancellationToken).ConfigureAwait(false);
-
             CompressPending();
             JoinPending();
             await WriteOutputAsync(stream, cancellationToken).ConfigureAwait(false);
         }
         catch
         {
+            Failed = true;
             AbandonPending();
             throw;
         }
@@ -432,6 +436,7 @@ internal sealed class SnappyStreamCompressor : IDisposable
     private void EnsureBuffers()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ThrowIfFailed();
 
         _input ??= ArrayPool<byte>.Shared.Rent(BatchInputSize);
         _output ??= ArrayPool<byte>.Shared.Rent(OutputBufferSize);
@@ -440,6 +445,17 @@ internal sealed class SnappyStreamCompressor : IDisposable
             _back ??= ArrayPool<byte>.Shared.Rent(OutputBufferSize);
         }
     }
+
+    public void ThrowIfFailed()
+    {
+        if (Failed)
+        {
+            throw CreateFailedException();
+        }
+    }
+
+    public static IOException CreateFailedException() =>
+        new("An earlier write to the base stream failed or was cancelled, so the compressed data is incomplete.");
 
     public void Dispose()
     {

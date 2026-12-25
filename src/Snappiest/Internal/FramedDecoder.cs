@@ -41,7 +41,13 @@ internal sealed class FramedDecoder(SnappyFraming framing, int maxBlockLength) :
     /// <summary>Magic, then version 1, readable by version 1.</summary>
     public static ReadOnlySpan<byte> JavaHeader => [0x82, (byte)'S', (byte)'N', (byte)'A', (byte)'P', (byte)'P', (byte)'Y', 0, 0, 0, 0, 1, 0, 0, 0, 1];
 
-    /// <summary>Writes decoded data to <paramref name="destination"/>. Returns 0 if it needs more input first.</summary>
+    /// <summary>Whether decoded data is waiting. An empty destination makes <see cref="Decode"/> decode the next block here.</summary>
+    public bool HasOutput => _outputStart < _outputEnd;
+
+    /// <summary>
+    /// Writes decoded data to <paramref name="destination"/>. Returns 0 if it needs more input first, or if the
+    /// destination is empty.
+    /// </summary>
     /// <exception cref="InvalidDataException">The data is malformed.</exception>
     public int Decode(Span<byte> destination)
     {
