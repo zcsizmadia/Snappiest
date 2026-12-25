@@ -59,6 +59,7 @@ internal static class CompressTarget
         byte[] stream = CompressStream(input, null, piecewise: false);
         byte[] flushed = CompressStream(input, null, piecewise: true, flush: true);
         Same("SnappyStream(piecewise)", stream, CompressStream(input, null, piecewise: true));
+        Same("SnappyStream.CompressToArray", stream, SnappyStream.CompressToArray(input));
         Same("SnappyStream round trip", input, DecompressStream(stream));
         Same("SnappyStream round trip (flushed)", input, DecompressStream(flushed));
         byte[] referenceStream = ReferenceFraming.Decode(stream, out string? error);

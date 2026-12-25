@@ -373,7 +373,7 @@ internal sealed class SnappyStreamCompressor : IDisposable
 
     /// <summary>Writes one chunk (header, checksum, data) to <paramref name="destination"/>.</summary>
     /// <returns>The chunk's length.</returns>
-    private static int CompressChunk(ReadOnlySpan<byte> input, Span<byte> destination, SnappyCompressionLevel level)
+    internal static int CompressChunk(ReadOnlySpan<byte> input, Span<byte> destination, SnappyCompressionLevel level)
     {
         Span<byte> body = destination.Slice(ChunkOverhead);
 

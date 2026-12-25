@@ -125,6 +125,21 @@ using var decompressor = new SnappyStream(compressedStream, CompressionMode.Deco
 decompressor.CopyTo(destination);
 ```
 
+For data that is already in memory, static methods read and write the same format without the cost of the streams:
+
+```csharp
+byte[] compressed = SnappyStream.CompressToArray(data);
+byte[] restored = SnappyStream.DecompressToArray(compressed);
+
+// Span based
+Span<byte> buffer = new byte[SnappyStream.GetMaxCompressedLength(data.Length)];
+int length = SnappyStream.Compress(data, buffer);
+
+// Untrusted data: reject more than 16 MB before anything is allocated or decompressed
+var limit = new SnappyDecompressionOptions { MaxUncompressedLength = 16 * 1024 * 1024 };
+byte[] checkedData = SnappyStream.DecompressToArray(compressed, limit);
+```
+
 ### Smaller output (opt-in)
 
 Two levels trade compression speed for smaller output, which also decompresses faster. The output is ordinary Snappy

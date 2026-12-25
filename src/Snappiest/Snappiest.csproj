@@ -21,6 +21,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- The compiler's encoding of nullability has a default per type, which new members can change without changing the API -->
+    <ApiCompatExcludeAttributesFile Include="ApiCompatExcludedAttributes.txt" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
     <None Include="..\..\LICENSE" Pack="true" PackagePath="\" />
     <InternalsVisibleTo Include="Snappiest.Tests" Key="$(SnappiestPublicKey)" />

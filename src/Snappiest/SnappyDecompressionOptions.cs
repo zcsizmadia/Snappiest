@@ -3,7 +3,7 @@ using Snappiest.Internal;
 namespace Snappiest;
 
 /// <summary>
-/// Options for decompressing a Snappy block.
+/// Options for decompressing a Snappy block, or a stream in memory (<see cref="SnappyStream.DecompressToArray"/>).
 /// </summary>
 /// <remarks>
 /// The default value applies no options, matching the overloads that do not accept options.
@@ -17,7 +17,7 @@ public readonly struct SnappyDecompressionOptions
     /// The largest uncompressed length to accept, in bytes, or <c>null</c> for no maximum.
     /// </summary>
     /// <remarks>
-    /// A block declaring a larger uncompressed length is rejected with <see cref="InvalidDataException"/> before any
+    /// A block (or stream) declaring a larger uncompressed length is rejected with <see cref="InvalidDataException"/> before any
     /// buffer is allocated for it. Set this when decompressing data from an untrusted source. Regardless of this
     /// setting, a block declaring more data than it could decompress to is always rejected.
     /// </remarks>

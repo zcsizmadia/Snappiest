@@ -42,6 +42,18 @@ internal static class StreamTarget
                 $"{name}: returned bytes that differ from the spec decoder ({outcome.Output.Length} vs {expected.Length})");
         }
 
+        byte[]? oneShot = null;
+        try
+        {
+            oneShot = SnappyStream.DecompressToArray(input);
+        }
+        catch (InvalidDataException)
+        {
+        }
+
+        Check.That(oneShot is null == invalid, $"DecompressToArray: accepts or rejects unlike the spec ({error})");
+        Check.That(oneShot is null || expected.AsSpan().SequenceEqual(oneShot), "DecompressToArray: output differs from the spec decoder");
+
         foreach (bool trickle in new[] { false, true })
         {
             Outcome copy = Copy(input, options: null, trickle);

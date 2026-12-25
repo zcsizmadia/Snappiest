@@ -384,7 +384,7 @@ internal sealed class SnappyStreamDecompressor : IDisposable
         }
     }
 
-    private static bool IsValidChunkLength(byte chunkType, int chunkLength) =>
+    internal static bool IsValidChunkLength(byte chunkType, int chunkLength) =>
         chunkLength >= StreamFormat.ChecksumLength
         && (chunkLength <= StreamFormat.MaxDataChunkLength
             || (chunkType == StreamFormat.CompressedData && chunkLength <= StreamFormat.MaxInefficientChunkLength));
@@ -583,7 +583,7 @@ internal sealed class SnappyStreamDecompressor : IDisposable
     }
 
     /// <summary>Reads the length of a data chunk's uncompressed data, validating it.</summary>
-    private static int GetChunkDataLength(byte chunkType, ReadOnlySpan<byte> chunk, out int headerLength)
+    internal static int GetChunkDataLength(byte chunkType, ReadOnlySpan<byte> chunk, out int headerLength)
     {
         ReadOnlySpan<byte> data = chunk.Slice(StreamFormat.ChecksumLength);
 
@@ -607,7 +607,7 @@ internal sealed class SnappyStreamDecompressor : IDisposable
     }
 
     /// <summary>Decodes a data chunk into <paramref name="target"/> (exactly its length) and verifies its CRC.</summary>
-    private static void DecodeChunk(byte chunkType, ReadOnlySpan<byte> chunk, int headerLength, Span<byte> target)
+    internal static void DecodeChunk(byte chunkType, ReadOnlySpan<byte> chunk, int headerLength, Span<byte> target)
     {
         uint expectedCrc = BinaryPrimitives.ReadUInt32LittleEndian(chunk);
         ReadOnlySpan<byte> data = chunk.Slice(StreamFormat.ChecksumLength);
