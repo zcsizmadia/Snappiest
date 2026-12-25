@@ -1,0 +1,38 @@
+name: Interop
+
+# Exchanges data with current versions of real Kafka clients and of Hadoop (scripts/interop.sh). Runs weekly, so that a
+# change in one of them is noticed, and for changes to the code involved. Small samples from the same clients are
+# checked in (testdata/framing) and tested in every CI run.
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'src/Snappiest/KafkaSnappyStream.cs'
+      - 'src/Snappiest/HadoopSnappyStream.cs'
+      - 'src/Snappiest/Internal/Framed*.cs'
+      - 'tests/Snappiest.Interop/**'
+      - 'tests/Snappiest.Tests/Infrastructure/KafkaRecordBatch.cs'
+      - 'scripts/interop.sh'
+      - '.github/workflows/interop.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  interop:
+    name: Kafka and Hadoop
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: bash scripts/interop.sh samples
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: samples
+          path: samples/
