@@ -40,6 +40,33 @@ jobs:
           dotnet --roll-forward LatestMajor Snappiest.Tests.dll
           ls TestResults/*-net11.0-report.html # fails if another runtime was used
 
+  aot:
+    name: Native AOT (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x64
+            os: ubuntu-latest
+          - name: linux-x64, AVX2
+            os: ubuntu-latest
+            args: -p:IlcInstructionSet=x86-64-v3
+          - name: linux-arm64
+            os: ubuntu-24.04-arm
+          - name: windows-x64
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet publish tests/Snappiest.Aot -c Release --use-current-runtime -o aot ${{ matrix.args }}
+      - run: ./aot/Snappiest.Aot testdata
+
   pack:
     name: Pack
     runs-on: ubuntu-latest
