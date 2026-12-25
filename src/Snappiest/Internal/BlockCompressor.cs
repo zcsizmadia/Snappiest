@@ -61,7 +61,8 @@ internal static unsafe class BlockCompressor
     /// Compresses <paramref name="input"/> as a complete Snappy block, including the length header.
     /// </summary>
     /// <returns><c>false</c> if <paramref name="output"/> is too small.</returns>
-    public static bool TryCompress(ReadOnlySpan<byte> input, Span<byte> output, out int bytesWritten)
+    public static bool TryCompress<TLevel>(ReadOnlySpan<byte> input, Span<byte> output, out int bytesWritten)
+        where TLevel : struct, IFragmentCompressor
     {
         bytesWritten = 0;
         if (output.Length < VarInt.GetByteCount((uint)input.Length))
@@ -79,7 +80,7 @@ internal static unsafe class BlockCompressor
             int fragmentWritten;
             if (remaining.Length >= MaxFragmentLength(fragment.Length))
             {
-                fragmentWritten = CompressFragment(fragment, remaining);
+                fragmentWritten = TLevel.Compress(fragment, remaining);
             }
             else
             {
@@ -87,7 +88,7 @@ internal static unsafe class BlockCompressor
                 byte[] scratch = System.Buffers.ArrayPool<byte>.Shared.Rent(MaxFragmentLength(fragment.Length));
                 try
                 {
-                    fragmentWritten = CompressFragment(fragment, scratch);
+                    fragmentWritten = TLevel.Compress(fragment, scratch);
                     if (fragmentWritten > remaining.Length)
                     {
                         return false;

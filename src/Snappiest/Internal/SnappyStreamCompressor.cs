@@ -28,6 +28,7 @@ internal sealed class SnappyStreamCompressor : IDisposable
     private static readonly int MaxChunkOutput =
         ChunkOverhead + VarInt.MaxLength + BlockCompressor.MaxFragmentLength(StreamFormat.MaxChunkDataLength);
 
+    private readonly SnappyCompressionLevel _level;
     private readonly int _threads;
     private readonly int _batchChunks;
     private readonly SlotPacker? _packer;
@@ -48,8 +49,9 @@ internal sealed class SnappyStreamCompressor : IDisposable
     private bool _headerWritten;
     private bool _disposed;
 
-    public SnappyStreamCompressor(SnappyParallelOptions? parallel = null)
+    public SnappyStreamCompressor(SnappyParallelOptions? parallel = null, SnappyCompressionLevel level = SnappyCompressionLevel.Fastest)
     {
+        _level = level;
         _threads = parallel?.MaxDegreeOfParallelism ?? 1;
         _batchChunks = _threads > 1 ? _threads * ChunksPerThread : 1;
         _packer = _threads > 1 ? new SlotPacker(_batchChunks) : null;
@@ -252,7 +254,7 @@ internal sealed class SnappyStreamCompressor : IDisposable
             for (int i = 0; i < count; i++)
             {
                 ReadOnlySpan<byte> chunk = input.Slice(i * StreamFormat.MaxChunkDataLength);
-                _outputLength += CompressChunk(chunk.Slice(0, Math.Min(chunk.Length, StreamFormat.MaxChunkDataLength)), _output.AsSpan(_outputLength));
+                _outputLength += CompressChunk(chunk.Slice(0, Math.Min(chunk.Length, StreamFormat.MaxChunkDataLength)), _output.AsSpan(_outputLength), _level);
             }
 
             return;
@@ -289,11 +291,12 @@ internal sealed class SnappyStreamCompressor : IDisposable
         }
 
         int inputLength = input.Length;
+        SnappyCompressionLevel level = _level;
         _pending = ParallelWork.Start(count, _threads, i =>
         {
             int offset = i * StreamFormat.MaxChunkDataLength;
             var chunk = new ReadOnlySpan<byte>((byte*)inputAddress + offset, Math.Min(StreamFormat.MaxChunkDataLength, inputLength - offset));
-            packer.Complete(i, CompressChunk(chunk, packer.GetSlot(i)));
+            packer.Complete(i, CompressChunk(chunk, packer.GetSlot(i), level));
         });
     }
 
@@ -357,14 +360,22 @@ internal sealed class SnappyStreamCompressor : IDisposable
 
     /// <summary>Writes one chunk (header, checksum, data) to <paramref name="destination"/>.</summary>
     /// <returns>The chunk's length.</returns>
-    private static int CompressChunk(ReadOnlySpan<byte> input, Span<byte> destination)
+    private static int CompressChunk(ReadOnlySpan<byte> input, Span<byte> destination, SnappyCompressionLevel level)
     {
         Span<byte> body = destination.Slice(ChunkOverhead);
 
         uint crc = Crc32C.ComputeMasked(input);
 
         // Cannot fail: the destination always has room for a maximum size chunk
-        BlockCompressor.TryCompress(input, body, out int compressedLength);
+        int compressedLength;
+        if (level == SnappyCompressionLevel.Smaller)
+        {
+            BlockCompressor.TryCompress<SmallerLevel>(input, body, out compressedLength);
+        }
+        else
+        {
+            BlockCompressor.TryCompress<FastestLevel>(input, body, out compressedLength);
+        }
 
         byte chunkType;
         int bodyLength;

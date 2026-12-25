@@ -151,8 +151,8 @@ public class ParallelTests
         await Assert.That(SnappyParallelOptions.Default.MaxDegreeOfParallelism).IsEqualTo(Environment.ProcessorCount);
         await Assert.That(SnappyParallelOptions.Default.MinimumParallelLength).IsEqualTo(256 * 1024);
 
-        await Assert.That(() => Snappy.TryCompress([1], new byte[10], out _, null!)).Throws<ArgumentNullException>();
-        await Assert.That(() => Snappy.CompressToMemory([1], null!)).Throws<ArgumentNullException>();
+        await Assert.That(() => Snappy.TryCompress([1], new byte[10], out _, (SnappyParallelOptions)null!)).Throws<ArgumentNullException>();
+        await Assert.That(() => Snappy.CompressToMemory([1], (SnappyParallelOptions)null!)).Throws<ArgumentNullException>();
         byte[] buffer = new byte[100];
         await Assert.That(() => Snappy.TryCompress(buffer.AsSpan(0, 50), buffer.AsSpan(40), out _, SnappyParallelOptions.Default)).Throws<InvalidOperationException>();
     }

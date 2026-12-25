@@ -80,7 +80,7 @@ public static class Snappy
             ThrowHelper.ThrowInvalidOperationException("Input and output spans must not overlap.");
         }
 
-        return BlockCompressor.TryCompress(input, output, out bytesWritten);
+        return BlockCompressor.TryCompress<FastestLevel>(input, output, out bytesWritten);
     }
 
     /// <summary>
@@ -96,7 +96,11 @@ public static class Snappy
     ///     in size (i.e. 64KB or 128KB or 256KB each) with only the final segment varying.
     ///     </para>
     /// </remarks>
-    public static void Compress(ReadOnlySequence<byte> input, IBufferWriter<byte> output)
+    public static void Compress(ReadOnlySequence<byte> input, IBufferWriter<byte> output) =>
+        CompressSequence<FastestLevel>(input, output);
+
+    private static void CompressSequence<TLevel>(ReadOnlySequence<byte> input, IBufferWriter<byte> output)
+        where TLevel : struct, IFragmentCompressor
     {
         ArgumentNullException.ThrowIfNull(output);
 
@@ -128,7 +132,7 @@ public static class Snappy
                 }
 
                 Span<byte> destination = output.GetSpan(BlockCompressor.MaxFragmentLength(fragmentLength));
-                output.Advance(BlockCompressor.CompressFragment(fragment, destination));
+                output.Advance(TLevel.Compress(fragment, destination));
 
                 input = input.Slice(fragmentLength);
             }
@@ -155,7 +159,7 @@ public static class Snappy
         byte[] buffer = ArrayPool<byte>.Shared.Rent(GetMaxCompressedLength(input.Length));
 
         // Cannot fail: the buffer has the maximum compressed length
-        BlockCompressor.TryCompress(input, buffer, out int length);
+        BlockCompressor.TryCompress<FastestLevel>(input, buffer, out int length);
 
         return new PooledMemoryOwner(buffer, length);
     }
@@ -223,7 +227,7 @@ public static class Snappy
             ThrowHelper.ThrowInvalidOperationException("Input and output spans must not overlap.");
         }
 
-        return ParallelBlockCompressor.TryCompress(input, output, options, out bytesWritten);
+        return ParallelBlockCompressor.TryCompress<FastestLevel>(input, output, options, out bytesWritten);
     }
 
     /// <summary>
@@ -240,7 +244,7 @@ public static class Snappy
         byte[] buffer = ArrayPool<byte>.Shared.Rent(GetMaxCompressedLength(input.Length));
 
         // Cannot fail: the buffer has the maximum compressed length
-        ParallelBlockCompressor.TryCompress(input, buffer, options, out int length);
+        ParallelBlockCompressor.TryCompress<FastestLevel>(input, buffer, options, out int length);
 
         return new PooledMemoryOwner(buffer, length);
     }
@@ -253,6 +257,122 @@ public static class Snappy
     /// <returns>The compressed data.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
     public static byte[] CompressToArray(ReadOnlySpan<byte> input, SnappyParallelOptions options)
+    {
+        using IMemoryOwner<byte> buffer = CompressToMemory(input, options);
+        return buffer.Memory.Span.ToArray();
+    }
+
+    /// <summary>
+    /// Compress a block of Snappy data with the given level and threading.
+    /// </summary>
+    /// <param name="input">Data to compress.</param>
+    /// <param name="output">Buffer to receive the compressed data.</param>
+    /// <param name="options">Compression options.</param>
+    /// <returns>Number of bytes written to <paramref name="output"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
+    /// <exception cref="ArgumentException">Output buffer is too small.</exception>
+    /// <exception cref="InvalidOperationException">Input and output spans must not overlap.</exception>
+    /// <remarks>
+    /// <see cref="GetMaxCompressedLength"/> is large enough for every level.
+    /// </remarks>
+    public static int Compress(ReadOnlySpan<byte> input, Span<byte> output, SnappyCompressionOptions options)
+    {
+        if (!TryCompress(input, output, out int bytesWritten, options))
+        {
+            ThrowHelper.ThrowArgumentExceptionInsufficientOutputBuffer(nameof(output));
+        }
+
+        return bytesWritten;
+    }
+
+    /// <summary>
+    /// Attempt to compress the input data into the output buffer with the given level and threading.
+    /// </summary>
+    /// <param name="input">Data to compress.</param>
+    /// <param name="output">Buffer to receive the compressed data.</param>
+    /// <param name="bytesWritten">Number of bytes written to the <paramref name="output"/>.</param>
+    /// <param name="options">Compression options.</param>
+    /// <returns><c>true</c> if the compression was successful, <c>false</c> if the output buffer is too small.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">Input and output spans must not overlap.</exception>
+    public static bool TryCompress(ReadOnlySpan<byte> input, Span<byte> output, out int bytesWritten, SnappyCompressionOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        if (output.IsEmpty)
+        {
+            bytesWritten = 0;
+            return false;
+        }
+
+        if (input.Overlaps(output))
+        {
+            ThrowHelper.ThrowInvalidOperationException("Input and output spans must not overlap.");
+        }
+
+        return options.Level == SnappyCompressionLevel.Smaller
+            ? TryCompress<SmallerLevel>(input, output, options.Parallel, out bytesWritten)
+            : TryCompress<FastestLevel>(input, output, options.Parallel, out bytesWritten);
+    }
+
+    private static bool TryCompress<TLevel>(ReadOnlySpan<byte> input, Span<byte> output, SnappyParallelOptions? parallel, out int bytesWritten)
+        where TLevel : struct, IFragmentCompressor =>
+        parallel is null
+            ? BlockCompressor.TryCompress<TLevel>(input, output, out bytesWritten)
+            : ParallelBlockCompressor.TryCompress<TLevel>(input, output, parallel, out bytesWritten);
+
+    /// <summary>
+    /// Compress a block of Snappy data with the given level.
+    /// </summary>
+    /// <param name="input">Data to compress.</param>
+    /// <param name="output">Buffer writer to receive the compressed data.</param>
+    /// <param name="options">
+    /// Compression options. <see cref="SnappyCompressionOptions.Parallel"/> is ignored: a sequence is always compressed
+    /// on the calling thread.
+    /// </param>
+    /// <exception cref="ArgumentNullException"><paramref name="output"/> or <paramref name="options"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="input"/> is larger than the maximum of 4,294,967,295 bytes.</exception>
+    public static void Compress(ReadOnlySequence<byte> input, IBufferWriter<byte> output, SnappyCompressionOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        if (options.Level == SnappyCompressionLevel.Smaller)
+        {
+            CompressSequence<SmallerLevel>(input, output);
+        }
+        else
+        {
+            CompressSequence<FastestLevel>(input, output);
+        }
+    }
+
+    /// <summary>
+    /// Compress a block of Snappy data with the given level and threading.
+    /// </summary>
+    /// <param name="input">Data to compress.</param>
+    /// <param name="options">Compression options.</param>
+    /// <returns>An <see cref="IMemoryOwner{T}"/> with the compressed data. The caller is responsible for disposing this object.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
+    public static IMemoryOwner<byte> CompressToMemory(ReadOnlySpan<byte> input, SnappyCompressionOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(GetMaxCompressedLength(input.Length));
+
+        // Cannot fail: the buffer has the maximum compressed length
+        TryCompress(input, buffer, out int length, options);
+
+        return new PooledMemoryOwner(buffer, length);
+    }
+
+    /// <summary>
+    /// Compress a block of Snappy data with the given level and threading.
+    /// </summary>
+    /// <param name="input">Data to compress.</param>
+    /// <param name="options">Compression options.</param>
+    /// <returns>The compressed data.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
+    public static byte[] CompressToArray(ReadOnlySpan<byte> input, SnappyCompressionOptions options)
     {
         using IMemoryOwner<byte> buffer = CompressToMemory(input, options);
         return buffer.Memory.Span.ToArray();

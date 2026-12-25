@@ -18,7 +18,27 @@ internal static unsafe class BlockCompressorLevel2
     [ThreadStatic]
     private static ushort[]? t_hashTables;
 
-    public static byte* CompressFragment(byte* input, int inputSize, byte* op)
+    /// <inheritdoc cref="BlockCompressor.CompressFragment(ReadOnlySpan{byte}, Span{byte})"/>
+    public static int CompressFragment(ReadOnlySpan<byte> fragment, Span<byte> output)
+    {
+        if (fragment.Length > BlockCompressor.BlockSize || output.Length < BlockCompressor.MaxFragmentLength(fragment.Length))
+        {
+            ThrowHelper.ThrowArgumentException("Invalid fragment or output size.", nameof(output));
+        }
+
+        if (fragment.IsEmpty)
+        {
+            return 0;
+        }
+
+        fixed (byte* input = fragment)
+        fixed (byte* op = output)
+        {
+            return (int)(CompressFragment(input, fragment.Length, op) - op);
+        }
+    }
+
+    private static byte* CompressFragment(byte* input, int inputSize, byte* op)
     {
         ushort[] tables = t_hashTables ??= GC.AllocateUninitializedArray<ushort>(2 << MaxHashTableBits, pinned: true);
         int bits = inputSize <= 1 ? MinHashTableBits
