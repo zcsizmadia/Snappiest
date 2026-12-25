@@ -43,7 +43,7 @@ choice.
 
 ```diff
 - <PackageReference Include="Snappier" Version="1.3.3" />
-+ <PackageReference Include="Snappiest" Version="0.9.0" />
++ <PackageReference Include="Snappiest" Version="1.0.0" />
 ```
 
 ```diff
