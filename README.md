@@ -56,7 +56,9 @@ That's all: `Snappy` and `SnappyStream` have the same members, parameter names a
 Data compressed by either library decompresses with the other. Today the compressed bytes are also identical to
 Snappier 1.3.3's, for blocks and streams (including the opt-in parallel modes, whose output equals single-threaded): both
 use google/snappy's `CompressFragment`. This is checked by the test suite on x64 and arm64 CI runners and was verified on
-.NET 10 with and without AVX2 and hardware intrinsics. It is not a guarantee, though: the promise is valid Snappy
+.NET 10 with and without AVX2 and hardware intrinsics. The one exception is a `ReadOnlySequence<byte>` of several
+segments whose first one has 32-64 KB: Snappier compresses that segment on its own, Snappiest fills up to 64 KB. Identical
+bytes are not a guarantee: the promise is valid Snappy
 that is never larger than Snappier's, and a future version may compress differently (for example smaller). Output can
 also differ between machines for both libraries: CPUs with a CRC32 instruction use it as the hash function, others use a
 multiplicative hash. Every output is valid Snappy and decodes everywhere.
@@ -70,6 +72,14 @@ Small behaviour differences, all on invalid input or edge cases:
 | `SnappyStream.Flush()` | writes buffered data | writes buffered data and flushes the base stream |
 | Block ends in the middle of a tag, after all its data | returns the data | throws `InvalidDataException`, like google/snappy |
 | `SnappyStream.Read` | fills the whole buffer when possible | may return fewer bytes, like `DeflateStream` |
+| Uncompressed stream chunk of more than 65,536 bytes, which the format forbids | returns the data | throws `InvalidDataException` |
+| Data after an empty block | ignored | throws `InvalidDataException` |
+| Output buffer after decompressing a corrupt block fails | untouched | may hold partial data |
+| `IMemoryOwner.Memory` after `Dispose` | empty | throws `ObjectDisposedException` |
+| `GetMaxCompressedLength` with a negative length | returns a number | throws `ArgumentOutOfRangeException` |
+
+One thing may not compile: Snappiest has extra overloads, so a method group without a target type, such as
+`var f = Snappy.CompressToArray;`, needs an explicit delegate type or a lambda.
 
 ## Usage
 
@@ -81,7 +91,7 @@ using Snappiest;
 byte[] compressed = Snappy.CompressToArray(data);
 byte[] restored = Snappy.DecompressToArray(compressed);
 
-// Span based, no allocations
+// Span based: no allocations (after the first call on a thread, which creates a reusable table)
 Span<byte> buffer = new byte[Snappy.GetMaxCompressedLength(data.Length)];
 int length = Snappy.Compress(data, buffer);
 
@@ -95,7 +105,7 @@ using IMemoryOwner<byte> owner = Snappy.CompressToMemory(data);
 var limit = new SnappyDecompressionOptions { MaxUncompressedLength = 16 * 1024 * 1024 };
 byte[] checkedData = Snappy.DecompressToArray(compressed, limit);
 
-// Check a block without decompressing it, without exceptions or allocations
+// Is this a valid Snappy block? Checks all of it without decompressing, exceptions or allocations
 bool valid = Snappy.IsValid(compressed);
 ```
 
@@ -116,8 +126,8 @@ decompressor.CopyTo(destination);
 
 ### Smaller output (opt-in)
 
-`SnappyCompressionLevel.Smaller` searches for longer matches, like level 2 of google/snappy (which calls it
-experimental). The output is ordinary Snappy data that any reader accepts.
+`SnappyCompressionLevel.Smaller` searches for longer matches, like level 2 of google/snappy. The output is
+ordinary Snappy data that any reader accepts.
 
 ```csharp
 var options = new SnappyCompressionOptions { Level = SnappyCompressionLevel.Smaller };
@@ -195,8 +205,9 @@ using (var kafka = new KafkaSnappyStream(destination, CompressionMode.Compress, 
 ```
 
 - The three formats are not interchangeable, and none is detected automatically. The one exception:
-  `KafkaSnappyStream` also decompresses a raw Snappy block, because librdkafka (used by Confluent's .NET client) writes
-  Kafka data that way. It always compresses with the framing, which librdkafka reads too.
+  `KafkaSnappyStream` also decompresses a raw Snappy block, because librdkafka (used by Confluent's .NET client) and
+  franz-go write Kafka data that way. It always compresses with the framing, which all of them read. This is tested
+  against the Java client, librdkafka, sarama, franz-go, kafka-python, Hadoop and python-snappy.
 - Malformed data, or data that ends inside a block, throws `InvalidDataException`. The Kafka and Hadoop formats have no
   checksums and no end marker, so other corruption, and data cut off exactly between two blocks, goes unnoticed.
 - `KafkaSnappyStream` handles only the compressed bytes. It doesn't talk to Kafka or parse its messages.
