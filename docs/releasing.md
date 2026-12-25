@@ -20,7 +20,7 @@ GitHub OIDC token for a short-lived API key, so no long-lived key is stored in t
    request.
 2. Optional dry run: *Actions > Release > Run workflow* on `main` runs the tests and packs the package (version
    `<prefix>-ci.<run>`), and publishes nothing.
-3. Tag and push: `git tag v1.0.0 && git push origin v1.0.0`.
+3. Tag and push: `git tag v1.0.1 && git push origin v1.0.1`.
    The workflow checks that the tag matches `VersionPrefix`, runs the tests on Linux x64/arm64 and Windows, packs,
    waits for approval if the environment requires it, pushes the `.nupkg` and `.snupkg` to nuget.org and creates the
    GitHub release with generated notes. Tags with a suffix (`v0.10.0-rc.1`) are published as pre-releases.
