@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics.Arm;
 
 namespace Snappiest.Internal;
 
@@ -453,22 +454,54 @@ internal static unsafe class BlockDecompressor
         }
         else
         {
-            // Near the end of the output: no over-writing. Whole 16 byte blocks are safe when the source is at
-            // least 16 bytes back (each block reads only finished output); the rest goes byte by byte.
-            byte* src = op - offset;
-            byte* end = op + length;
-            byte* dst = op;
-            if (offset >= 16)
+            CopyExact(op, offset, length);
+        }
+    }
+
+    /// <summary>
+    /// Copies exactly <paramref name="length"/> bytes from <paramref name="offset"/> back, for the end of the output.
+    /// </summary>
+    /// <remarks>
+    /// Whole steps no wider than the offset read only finished output. The last step ends exactly at the end of the
+    /// copy and overlaps the step before it; its source ends at least one step before that, so it is finished too.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void CopyExact(byte* op, nuint offset, nuint length)
+    {
+        byte* end = op + length;
+        nuint step = Math.Min(offset, length);
+        if (step >= 16)
+        {
+            for (; end - op > 16; op += 16)
             {
-                for (; end - dst >= 16; dst += 16, src += 16)
-                {
-                    SimdCopy.Copy16(src, dst);
-                }
+                SimdCopy.Copy16(op - offset, op);
             }
 
-            for (; dst < end; dst++, src++)
+            SimdCopy.Copy16(end - 16 - offset, end - 16);
+        }
+        else if (step >= 8)
+        {
+            for (; end - op > 8; op += 8)
             {
-                *dst = *src;
+                Unsafe.WriteUnaligned(op, Unsafe.ReadUnaligned<ulong>(op - offset));
+            }
+
+            Unsafe.WriteUnaligned(end - 8, Unsafe.ReadUnaligned<ulong>(end - 8 - offset));
+        }
+        else if (step >= 4)
+        {
+            for (; end - op > 4; op += 4)
+            {
+                Unsafe.WriteUnaligned(op, Unsafe.ReadUnaligned<uint>(op - offset));
+            }
+
+            Unsafe.WriteUnaligned(end - 4, Unsafe.ReadUnaligned<uint>(end - 4 - offset));
+        }
+        else
+        {
+            for (; op < end; op++)
+            {
+                *op = *(op - offset);
             }
         }
     }
@@ -526,7 +559,16 @@ internal static unsafe class BlockDecompressor
                     return false;
                 }
 
-                Buffer.MemoryCopy(ip, op, length, length);
+                if (length <= 16 && ipEnd - ip >= 16 && opEnd - op >= 16)
+                {
+                    // Short literal with room to over-copy: no call
+                    SimdCopy.Copy16(ip, op);
+                }
+                else
+                {
+                    Buffer.MemoryCopy(ip, op, length, length);
+                }
+
                 ip += length;
                 op += length;
                 return true;
@@ -646,17 +688,49 @@ internal static unsafe class BlockDecompressor
         where TMode : struct, ITailMode
     {
         byte* oldIp = ip;
-        nint lengthMinusOffset = table[tag];
-
-        // Advance to the next tag. Both candidates are loaded before selecting, which keeps the ip dependency
-        // chain short; there is always enough input slop for the speculative loads.
+        nint lengthMinusOffset = AdvSimd.Arm64.IsSupported ? 0 : table[tag];
         nuint tagType = tag & 3;
-        nuint literalMask = (nuint)(((nint)tagType - 1) >> 63); // all ones for literals
-        nuint literalLength = tag >> 2;
-        nuint tagLiteral = oldIp[1 + literalLength];
-        nuint tagCopy = oldIp[tagType];
-        tag = (tagLiteral & literalMask) | (tagCopy & ~literalMask);
-        ip = oldIp + 1 + (((1 + literalLength) & literalMask) | (tagType & ~literalMask));
+
+        // arm64 branches on literals, x64 selects without a branch. The branch leaves fewer instructions per tag:
+        // measured 3-55% faster on Neoverse N2 and V3 for blocks from 256 bytes up. On Zen 3 selecting with branches
+        // was slower.
+        if (AdvSimd.Arm64.IsSupported && tagType == 0)
+        {
+            nuint literal = (tag >> 2) + 1;
+            if (literal > 60)
+            {
+                // Long literal
+                return false;
+            }
+
+            tag = oldIp[literal];
+            ip = oldIp + 1 + literal;
+            SimdCopy.MemCopy64(op, deferredSrc, deferredLength);
+            op += deferredLength;
+            deferredSrc = oldIp;
+            deferredLength = literal;
+            return true;
+        }
+
+        nuint literalMask = 0;
+        if (AdvSimd.Arm64.IsSupported)
+        {
+            // Only copies get here
+            lengthMinusOffset = table[tag];
+            tag = oldIp[tagType];
+            ip = oldIp + 1 + tagType;
+        }
+        else
+        {
+            // Advance to the next tag. Both candidates are loaded before selecting, which keeps the ip dependency
+            // chain short; there is always enough input slop for the speculative loads.
+            literalMask = (nuint)(((nint)tagType - 1) >> 63); // all ones for literals
+            nuint literalLength = tag >> 2;
+            nuint tagLiteral = oldIp[1 + literalLength];
+            nuint tagCopy = oldIp[tagType];
+            tag = (tagLiteral & literalMask) | (tagCopy & ~literalMask);
+            ip = oldIp + 1 + (((1 + literalLength) & literalMask) | (tagType & ~literalMask));
+        }
 
         // Offset bytes after the tag, masked by type (0, 0xFF, 0xFFFF, 0) with a table lookup like google's x86
         // ExtractOffset: 3 instructions per tag fewer than shifting a packed constant (measured 2-6% faster)
@@ -696,7 +770,7 @@ internal static unsafe class BlockDecompressor
         // Copies read from earlier output, literals from the input
         byte* opNext = op + deferredLength;
         byte* copySrc = opNext + lengthMinOffset - length;
-        if (copySrc < opBase && tagType != 0)
+        if (copySrc < opBase && (AdvSimd.Arm64.IsSupported || tagType != 0))
         {
             ip = oldIp;
             return false;
@@ -708,7 +782,9 @@ internal static unsafe class BlockDecompressor
             copySrc += delta & ((nint)(copySrc - redirectBound) >> 63);
         }
 
-        byte* from = (byte*)(((nuint)oldIp & literalMask) | ((nuint)copySrc & ~literalMask));
+        byte* from = AdvSimd.Arm64.IsSupported
+            ? copySrc
+            : (byte*)(((nuint)oldIp & literalMask) | ((nuint)copySrc & ~literalMask));
         SimdCopy.MemCopy64(op, deferredSrc, deferredLength);
         op = opNext;
         deferredSrc = from;

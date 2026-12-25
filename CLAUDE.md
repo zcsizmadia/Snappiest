@@ -111,6 +111,16 @@ Decoder (`BlockDecompressor`, about 11 cycles/tag, of which about 8 are the tag-
   than tail redirection. Tail scratch of 256 B / 1 KB instead of 128 B, or copying a short input whole (256 B):
   slower (more live values per tag in the tail loop, bigger copy-out).
 
+arm64 decoder (GitHub's Neoverse N2 and V3 runners, Apple M1; a separate `AdvSimd.Arm64.IsSupported` path in
+`DecodeTag`, x64 machine code unchanged). Speed relative to Snappier on html / alice29 / 256 distinct 16 KB messages:
+- Fully branchless, as on x64: N2 0.94 / 0.99 / 1.22x, V3 0.92 / 0.83 / 1.29x.
+- Literals in their own branch, copies without selects (what we use): N2 1.46 / 1.25 / 1.31x, V3 1.38 / 1.28 / 1.33x,
+  and faster than Snappier on every input on all three CPUs.
+- Computing the step once and loading only the next tag (`oldIp[step]`): N2 +6-8%, but V3 -3-4%.
+- A branch only for the next-tag select: good on repeated blocks, but 11-15% slower than branchless on urls.10K and
+  distinct 16 KB messages on N2.
+- Always copying 64 bytes: slower on V3. Judge arm64 changes on both N2 and V3 (runners vary; check `lscpu`).
+
 The fast loop covers both tails. The last <= 130 input bytes are copied to a scratch followed by 0xFF sentinel
 tags (copy-4, exceptional for the fast loop), so the loop stops at the real end and a tag running past it is
 rejected as before. The last <= 127 output bytes are decoded by a second instantiation of the loop
