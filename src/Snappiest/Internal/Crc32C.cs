@@ -13,8 +13,8 @@ namespace Snappiest.Internal;
 /// On x64 CPUs with 256-bit carry-less multiply (VPCLMULQDQ) the data is folded with 256-bit CLMULs; inputs of
 /// 16000+ bytes also run three CRC32 instruction lanes in the same loop (different execution units, measured 30% faster
 /// than folding alone on Zen 3). Folding alone was
-/// measured 10-23% faster than the CRC32 instruction on Zen 3. Otherwise the CRC32 instruction (SSE4.2, arm64 CRC32)
-/// is used: its throughput is about three times its latency, so large inputs are processed as three independent
+/// measured 10-23% faster than the CRC32 instruction on Zen 3. arm64 does the same with 128-bit vectors from 4080 bytes (64KB: 1.6x the speed of the CRC32
+/// instruction on Neoverse N2, 2.4x on Apple M1). Otherwise the CRC32 instruction (SSE4.2, arm64 CRC32) is used: its throughput is about three times its latency, so large inputs are processed as three independent
 /// streams combined with a precomputed GF(2) shift. 128-bit folding (UpdateFolding) is kept for the 256-bit path's
 /// tail; on its own it is slower than the CRC32 instruction on Zen 3 (PCLMULQDQ throughput is half that of CRC32).
 /// </remarks>
@@ -139,62 +139,6 @@ internal static class Crc32C
         }
 
         return state;
-    }
-
-    private static readonly Vector128<ulong> s_fold1024 = Vector128.Create((ulong)PowerOfX(1024 + 32) << 1, (ulong)PowerOfX(1024 - 32) << 1);
-
-    /// <summary>
-    /// <see cref="UpdateFolding"/> with eight lanes, 128 bytes per step. Four lanes leave the multiplier of arm64 cores
-    /// waiting for the previous step.
-    /// </summary>
-    internal static uint UpdateFolding8(uint state, ReadOnlySpan<byte> source)
-    {
-        ref byte p = ref MemoryMarshal.GetReference(source);
-        nuint length = (nuint)source.Length;
-
-        if (length >= 256)
-        {
-            Vector128<ulong> k = s_fold1024;
-            Vector128<ulong> x0 = Load(ref p) ^ Vector128.CreateScalar((ulong)state);
-            Vector128<ulong> x1 = Load(ref Unsafe.Add(ref p, 16));
-            Vector128<ulong> x2 = Load(ref Unsafe.Add(ref p, 32));
-            Vector128<ulong> x3 = Load(ref Unsafe.Add(ref p, 48));
-            Vector128<ulong> x4 = Load(ref Unsafe.Add(ref p, 64));
-            Vector128<ulong> x5 = Load(ref Unsafe.Add(ref p, 80));
-            Vector128<ulong> x6 = Load(ref Unsafe.Add(ref p, 96));
-            Vector128<ulong> x7 = Load(ref Unsafe.Add(ref p, 112));
-            p = ref Unsafe.Add(ref p, 128);
-            length -= 128;
-
-            do
-            {
-                x0 = Fold(x0, k) ^ Load(ref p);
-                x1 = Fold(x1, k) ^ Load(ref Unsafe.Add(ref p, 16));
-                x2 = Fold(x2, k) ^ Load(ref Unsafe.Add(ref p, 32));
-                x3 = Fold(x3, k) ^ Load(ref Unsafe.Add(ref p, 48));
-                x4 = Fold(x4, k) ^ Load(ref Unsafe.Add(ref p, 64));
-                x5 = Fold(x5, k) ^ Load(ref Unsafe.Add(ref p, 80));
-                x6 = Fold(x6, k) ^ Load(ref Unsafe.Add(ref p, 96));
-                x7 = Fold(x7, k) ^ Load(ref Unsafe.Add(ref p, 112));
-                p = ref Unsafe.Add(ref p, 128);
-                length -= 128;
-            }
-            while (length >= 128);
-
-            // Combine the lanes: first the two halves, 512 bits apart, then neighbours
-            Vector128<ulong> fold512 = s_fold512;
-            Vector128<ulong> fold128 = s_fold128;
-            x4 ^= Fold(x0, fold512);
-            x5 ^= Fold(x1, fold512);
-            x6 ^= Fold(x2, fold512);
-            x7 ^= Fold(x3, fold512);
-            Vector128<ulong> x = Fold(x4, fold128) ^ x5;
-            x = Fold(x, fold128) ^ x6;
-            x = Fold(x, fold128) ^ x7;
-            state = Step(Step(0, x.GetElement(0)), x.GetElement(1));
-        }
-
-        return UpdateHardware(state, MemoryMarshal.CreateReadOnlySpan(ref p, (int)length));
     }
 
     // Steps per block of UpdateHybrid128, chosen so that four long blocks and little else make up a 64KB chunk

@@ -25,9 +25,6 @@ public class Crc32CBenchmarks
     public uint Folding() => Crc32C.UpdateFolding(~0u, _data);
 
     [Benchmark]
-    public uint Folding8() => Crc32C.UpdateFolding8(~0u, _data);
-
-    [Benchmark]
     public uint Hybrid128() => Crc32C.UpdateHybrid128(~0u, _data);
 
     [Benchmark]

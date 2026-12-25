@@ -65,8 +65,8 @@ public class Crc32CTests
             {
                 ReadOnlySpan<byte> slice = data.AsSpan(3, Math.Min(length, data.Length - 3));
                 uint expected = Crc32C.UpdateSoftware(state, slice);
-                if (Crc32C.UpdateFolding(state, slice) != expected || Crc32C.UpdateFolding8(state, slice) != expected
-                    || Crc32C.UpdateHybrid128(state, slice) != expected || Crc32C.Update(state, slice) != expected)
+                if (Crc32C.UpdateFolding(state, slice) != expected || Crc32C.UpdateHybrid128(state, slice) != expected
+                    || Crc32C.Update(state, slice) != expected)
                 {
                     mismatches++;
                 }
