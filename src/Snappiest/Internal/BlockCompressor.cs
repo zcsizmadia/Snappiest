@@ -86,6 +86,7 @@ internal static unsafe class BlockCompressor
             {
                 // The output may still be big enough for the actual result: compress to a scratch buffer
                 byte[] scratch = System.Buffers.ArrayPool<byte>.Shared.Rent(MaxFragmentLength(fragment.Length));
+                fragmentWritten = scratch.Length;
                 try
                 {
                     fragmentWritten = TLevel.Compress(fragment, scratch);
@@ -98,7 +99,7 @@ internal static unsafe class BlockCompressor
                 }
                 finally
                 {
-                    System.Buffers.ArrayPool<byte>.Shared.Return(scratch);
+                    PooledBuffer.Return(scratch, fragmentWritten);
                 }
             }
 

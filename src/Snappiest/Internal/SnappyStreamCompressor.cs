@@ -42,6 +42,10 @@ internal sealed class SnappyStreamCompressor : IDisposable
 
     // The batch in flight compresses into _back (parallel only); when joined, _back becomes the output buffer
     private byte[]? _back;
+
+    // How much of the buffers was used, to clear before they are returned
+    private int _inputUsed;
+    private int _outputUsed;
     private ParallelWork? _pending;
     private GCHandle _pinnedBack;
     private GCHandle _pinnedInput;
@@ -120,6 +124,7 @@ internal sealed class SnappyStreamCompressor : IDisposable
 
         input.CopyTo(_input.AsSpan(_inputLength));
         _inputLength += input.Length;
+        _inputUsed = Math.Max(_inputUsed, _inputLength);
         return true;
     }
 
@@ -225,6 +230,7 @@ internal sealed class SnappyStreamCompressor : IDisposable
         int append = Math.Min(input.Length, batchInput - _inputLength);
         input.Slice(0, append).CopyTo(_input.AsSpan(_inputLength));
         _inputLength += append;
+        _inputUsed = Math.Max(_inputUsed, _inputLength);
 
         if (_inputLength == batchInput)
         {
@@ -261,6 +267,8 @@ internal sealed class SnappyStreamCompressor : IDisposable
                 _outputLength += CompressChunk(chunk.Slice(0, Math.Min(chunk.Length, StreamFormat.MaxChunkDataLength)), _output.AsSpan(_outputLength), _level);
             }
 
+            _outputUsed = Math.Max(_outputUsed, _outputLength);
+
             return;
         }
 
@@ -269,6 +277,7 @@ internal sealed class SnappyStreamCompressor : IDisposable
         // The output buffer holds either the batch just joined, which the caller writes while this batch runs, or
         // only the stream header: put that in front of the batch so they are written together
         byte[] back = _back!;
+        _outputUsed = back.Length; // chunks are compressed into slots all over the buffer
         int start = 0;
         if (_outputLength <= StreamFormat.StreamHeader.Length)
         {
@@ -466,19 +475,19 @@ internal sealed class SnappyStreamCompressor : IDisposable
 
         if (_input is not null)
         {
-            ArrayPool<byte>.Shared.Return(_input);
+            PooledBuffer.Return(_input, _inputUsed);
             _input = null;
         }
 
         if (_output is not null)
         {
-            ArrayPool<byte>.Shared.Return(_output);
+            PooledBuffer.Return(_output, _outputUsed);
             _output = null;
         }
 
         if (_back is not null)
         {
-            ArrayPool<byte>.Shared.Return(_back);
+            PooledBuffer.Return(_back, _outputUsed);
             _back = null;
         }
     }

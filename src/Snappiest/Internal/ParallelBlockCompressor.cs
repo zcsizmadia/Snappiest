@@ -84,7 +84,7 @@ internal static unsafe class ParallelBlockCompressor
         {
             if (scratch is not null)
             {
-                ArrayPool<byte>.Shared.Return(scratch);
+                PooledBuffer.Return(scratch);
             }
         }
     }

@@ -31,6 +31,10 @@ internal sealed class FramedDecoder(SnappyFraming framing, int maxBlockLength) :
     private int _outputStart;
     private int _outputEnd;
 
+    // How much of the buffers was used, to clear before they are returned
+    private int _inputUsed;
+    private int _outputUsed;
+
     // snappy-java: whether the first header is still to come. Hadoop: what is left of the current block.
     private bool _expectHeader = framing == SnappyFraming.SnappyJava;
     private bool _started;
@@ -203,12 +207,13 @@ internal sealed class FramedDecoder(SnappyFraming framing, int maxBlockLength) :
 
         if (_output is null || _output.Length < length)
         {
-            Return(ref _output);
+            Return(ref _output, ref _outputUsed);
             _output = ArrayPool<byte>.Shared.Rent(length);
         }
 
         _outputStart = 0;
         _outputEnd = 0;
+        _outputUsed = Math.Max(_outputUsed, length);
         _outputEnd = Snappy.Decompress(block, _output);
         return 0;
     }
@@ -223,7 +228,7 @@ internal sealed class FramedDecoder(SnappyFraming framing, int maxBlockLength) :
             // Double as the data arrives, whatever length it declares
             byte[] larger = ArrayPool<byte>.Shared.Rent((int)Math.Min(2L * input.Length, Array.MaxLength));
             input.AsSpan(0, count).CopyTo(larger);
-            ArrayPool<byte>.Shared.Return(input);
+            PooledBuffer.Return(input, _inputUsed);
             _input = input = larger;
         }
         else if (_inputStart > 0)
@@ -236,7 +241,11 @@ internal sealed class FramedDecoder(SnappyFraming framing, int maxBlockLength) :
         return input.AsMemory(count);
     }
 
-    public void Commit(int count) => _inputEnd += count;
+    public void Commit(int count)
+    {
+        _inputEnd += count;
+        _inputUsed = Math.Max(_inputUsed, _inputEnd);
+    }
 
     /// <summary>Called at the end of the input, which must be at the end of a block.</summary>
     /// <returns><c>true</c> if <see cref="Decode"/> can now decode more data.</returns>
@@ -260,16 +269,17 @@ internal sealed class FramedDecoder(SnappyFraming framing, int maxBlockLength) :
 
     public void Dispose()
     {
-        Return(ref _input);
-        Return(ref _output);
+        Return(ref _input, ref _inputUsed);
+        Return(ref _output, ref _outputUsed);
     }
 
-    private static void Return(ref byte[]? buffer)
+    private static void Return(ref byte[]? buffer, ref int used)
     {
         if (buffer is not null)
         {
-            ArrayPool<byte>.Shared.Return(buffer);
+            PooledBuffer.Return(buffer, used);
             buffer = null;
+            used = 0;
         }
     }
 }

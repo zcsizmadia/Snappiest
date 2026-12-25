@@ -5,7 +5,10 @@ namespace Snappiest.Internal;
 /// <summary>
 /// An <see cref="IMemoryOwner{T}"/> over an array rented from <see cref="ArrayPool{T}.Shared"/>.
 /// </summary>
-internal sealed class PooledMemoryOwner(byte[] buffer, int length) : IMemoryOwner<byte>
+/// <param name="buffer">The rented array.</param>
+/// <param name="length">Length of the data at the start of the array.</param>
+/// <param name="used">How much of the array to clear before it is returned.</param>
+internal sealed class PooledMemoryOwner(byte[] buffer, int length, int used) : IMemoryOwner<byte>
 {
     private byte[]? _buffer = buffer;
 
@@ -23,7 +26,7 @@ internal sealed class PooledMemoryOwner(byte[] buffer, int length) : IMemoryOwne
         byte[]? buffer = Interlocked.Exchange(ref _buffer, null);
         if (buffer is not null)
         {
-            ArrayPool<byte>.Shared.Return(buffer);
+            PooledBuffer.Return(buffer, used);
         }
     }
 }

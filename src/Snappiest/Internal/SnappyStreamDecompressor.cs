@@ -37,6 +37,9 @@ internal sealed class SnappyStreamDecompressor : IDisposable
     // _ahead holds the batch being decoded in the background, if any (parallel only).
     private SlotSet _slots;
     private SlotSet? _ahead;
+
+    // How much of the input buffer was used, to clear before it is returned
+    private int _inputUsed;
     private ParallelWork? _aheadWork;
     private int _slot;
     private int _outputStart;
@@ -265,7 +268,7 @@ internal sealed class SnappyStreamDecompressor : IDisposable
                     }
                     else
                     {
-                        byte[] output = slots.EnsureOutput();
+                        byte[] output = slots.EnsureOutput(length);
                         DecodeChunk(chunkType, chunk, headerLength, output.AsSpan(0, length));
                         slots.Lengths[0] = length;
                         slots.Errors[0] = null;
@@ -535,7 +538,7 @@ internal sealed class SnappyStreamDecompressor : IDisposable
             return false;
         }
 
-        slots.EnsureOutput();
+        slots.EnsureOutput(count * StreamFormat.MaxChunkDataLength);
         slots.Count = count;
         _slot = 0;
         _outputStart = 0;
@@ -553,7 +556,7 @@ internal sealed class SnappyStreamDecompressor : IDisposable
             return;
         }
 
-        ahead.EnsureOutput();
+        ahead.EnsureOutput(count * StreamFormat.MaxChunkDataLength);
         ahead.Count = count;
         _aheadWork = ParallelWork.Start(count, _threads, ahead.Decode(input));
     }
@@ -649,7 +652,7 @@ internal sealed class SnappyStreamDecompressor : IDisposable
             input.AsSpan(_inputStart, _inputEnd - _inputStart).CopyTo(larger);
             _inputEnd -= _inputStart;
             _inputStart = 0;
-            ArrayPool<byte>.Shared.Return(input);
+            PooledBuffer.Return(input);
             _input = input = larger;
         }
 
@@ -665,6 +668,7 @@ internal sealed class SnappyStreamDecompressor : IDisposable
         }
 
         _inputEnd += count;
+        _inputUsed = Math.Max(_inputUsed, _inputEnd);
     }
 
     /// <summary>Called when the underlying stream has ended; throws if it ended inside a chunk.</summary>
@@ -683,7 +687,7 @@ internal sealed class SnappyStreamDecompressor : IDisposable
         _aheadWork?.Abandon();
         _aheadWork = null;
 
-        ArrayPool<byte>.Shared.Return(_input!);
+        PooledBuffer.Return(_input!, _inputUsed);
         _input = null;
         _slots.Dispose();
         _ahead?.Dispose();
@@ -700,7 +704,15 @@ internal sealed class SnappyStreamDecompressor : IDisposable
 
         public byte[] Output => Buffer!;
 
-        public byte[] EnsureOutput() => Buffer ??= ArrayPool<byte>.Shared.Rent(capacity * StreamFormat.MaxChunkDataLength);
+        // How much of the buffer was used, to clear before it is returned
+        private int _used;
+
+        /// <summary>The buffer, to decode up to <paramref name="length"/> bytes into.</summary>
+        public byte[] EnsureOutput(int length)
+        {
+            _used = Math.Max(_used, length);
+            return Buffer ??= ArrayPool<byte>.Shared.Rent(capacity * StreamFormat.MaxChunkDataLength);
+        }
 
         /// <summary>The worker body decoding chunk i of <paramref name="input"/> (at Offsets[i]) into slot i.</summary>
         public Action<int> Decode(byte[] input)
@@ -733,7 +745,7 @@ internal sealed class SnappyStreamDecompressor : IDisposable
         {
             if (Buffer is not null)
             {
-                ArrayPool<byte>.Shared.Return(Buffer);
+                PooledBuffer.Return(Buffer, _used);
                 Buffer = null;
             }
         }
