@@ -192,6 +192,78 @@ public class SnappyTests
     }
 
     [Test]
+    public async Task Decompress_InPlace_MatchesSnappier()
+    {
+        byte[] html = TestData.Load("html");
+        foreach (int length in (int[])[0, 1, 13, 64, 200, 1000, 5000, 70_000])
+        {
+            byte[] data = html[..length];
+            byte[] block = Snappy.CompressToArray(data);
+            int size = Math.Max(length, block.Length);
+
+            // The block at the start, in the middle and at the end of the memory it is decompressed to
+            foreach (int offset in (int[])[0, (size - block.Length) / 2, size - block.Length])
+            {
+                byte[] buffer = new byte[size];
+                block.CopyTo(buffer, offset);
+                byte[] expected = [.. buffer];
+                int snappier = Snappier.Snappy.Decompress(expected.AsSpan(offset, block.Length), expected);
+
+                int written = Snappy.Decompress(buffer.AsSpan(offset, block.Length), buffer);
+                await Assert.That(written).IsEqualTo(length);
+                await Assert.That(written).IsEqualTo(snappier);
+                await Assert.That(buffer.AsSpan(0, written).SequenceEqual(data)).IsTrue();
+            }
+        }
+    }
+
+    [Test]
+    public async Task Decompress_InPlace_CorruptOrTooSmall()
+    {
+        byte[] block = Snappy.CompressToArray(TestData.Load("html").AsSpan(0, 5000));
+        byte[] buffer = new byte[6000];
+        block.AsSpan(0, block.Length - 1).CopyTo(buffer);
+        await Assert.That(() => Snappy.Decompress(buffer.AsSpan(0, block.Length - 1), buffer)).Throws<InvalidDataException>();
+        await Assert.That(buffer.AsSpan(0, block.Length - 1).SequenceEqual(block.AsSpan(0, block.Length - 1))).IsTrue();
+
+        block.CopyTo(buffer, 0);
+        bool done = Snappy.TryDecompress(buffer.AsSpan(0, block.Length), buffer.AsSpan(0, 4000), out int written);
+        await Assert.That(done).IsFalse();
+        await Assert.That(written).IsEqualTo(4000);
+        await Assert.That(buffer.AsSpan(0, 4000).SequenceEqual(TestData.Load("html").AsSpan(0, 4000))).IsTrue();
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(4)]
+    [Arguments(100)]
+    public async Task ShortBufferWriter_Throws_WithoutWritingPastTheSpan(int spanLength)
+    {
+        byte[] data = TestData.Load("html")[..5000];
+        byte[] block = Snappy.CompressToArray(data);
+        var writer = new ShortBufferWriter(spanLength);
+        await Assert.That(() => Snappy.Decompress(new ReadOnlySequence<byte>(block), writer)).Throws<InvalidOperationException>();
+        await Assert.That(() => Snappy.Compress(new ReadOnlySequence<byte>(data), writer)).Throws<InvalidOperationException>();
+        await Assert.That(writer.WrotePastSpan).IsFalse();
+    }
+
+    /// <summary>Breaks the contract of <see cref="IBufferWriter{T}"/> by returning less than requested.</summary>
+    private sealed class ShortBufferWriter(int length) : IBufferWriter<byte>
+    {
+        private readonly byte[] _buffer = new byte[100_000];
+
+        public bool WrotePastSpan => _buffer.AsSpan(length).ContainsAnyExcept((byte)0);
+
+        public void Advance(int count)
+        {
+        }
+
+        public Memory<byte> GetMemory(int sizeHint = 0) => _buffer.AsMemory(0, length);
+
+        public Span<byte> GetSpan(int sizeHint = 0) => _buffer.AsSpan(0, length);
+    }
+
+    [Test]
     public async Task Compress_OverlappingBuffers_InvalidOperationException()
     {
         byte[] input = new byte[1024];

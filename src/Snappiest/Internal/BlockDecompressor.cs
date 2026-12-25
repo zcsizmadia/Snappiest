@@ -77,6 +77,7 @@ internal static unsafe class BlockDecompressor
     /// <exception cref="InvalidDataException">The block is corrupt.</exception>
     public static void Decompress(ReadOnlySpan<byte> input, int headerLength, Span<byte> output, int uncompressedLength)
     {
+        ThrowHelper.ThrowIfBigEndian();
         DebugAssert(output.Length >= uncompressedLength);
 
         ReadOnlySpan<byte> tags = input.Slice(headerLength);
@@ -106,6 +107,7 @@ internal static unsafe class BlockDecompressor
     /// </summary>
     public static bool Validate(ReadOnlySpan<byte> input, int headerLength, int uncompressedLength)
     {
+        ThrowHelper.ThrowIfBigEndian();
         ReadOnlySpan<byte> tags = input.Slice(headerLength);
         long produced = 0;
         int i = 0;

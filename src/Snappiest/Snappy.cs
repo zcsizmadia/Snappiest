@@ -109,7 +109,7 @@ public static class Snappy
             ThrowHelper.ThrowArgumentException("Input is too large.", nameof(input));
         }
 
-        Span<byte> header = output.GetSpan(VarInt.MaxLength);
+        Span<byte> header = GetSpan(output, VarInt.MaxLength);
         output.Advance(VarInt.Write(header, (uint)input.Length));
 
         byte[]? scratch = null;
@@ -131,7 +131,7 @@ public static class Snappy
                     fragment = scratch.AsSpan(0, fragmentLength);
                 }
 
-                Span<byte> destination = output.GetSpan(BlockCompressor.MaxFragmentLength(fragmentLength));
+                Span<byte> destination = GetSpan(output, BlockCompressor.MaxFragmentLength(fragmentLength));
                 output.Advance(TLevel.Compress(fragment, destination));
 
                 input = input.Slice(fragmentLength);
@@ -482,7 +482,15 @@ public static class Snappy
 
         if (output.Length >= length)
         {
-            BlockDecompressor.Decompress(input, headerLength, output, length);
+            if (input.Overlaps(output.Slice(0, length)))
+            {
+                DecompressOverlapping(input, headerLength, output, length);
+            }
+            else
+            {
+                BlockDecompressor.Decompress(input, headerLength, output, length);
+            }
+
             bytesWritten = length;
             return true;
         }
@@ -529,7 +537,7 @@ public static class Snappy
             return;
         }
 
-        BlockDecompressor.Decompress(span, headerLength, output.GetSpan(length), length);
+        BlockDecompressor.Decompress(span, headerLength, GetSpan(output, length), length);
         output.Advance(length);
     }
 
@@ -695,6 +703,33 @@ public static class Snappy
         int length = (int)Math.Min(input.Length, header.Length);
         input.Slice(0, length).CopyTo(header);
         ThrowIfTooLong(header.Slice(0, length), options);
+    }
+
+    // Decoding in place would overwrite input that is still to be read. Snappier allows it: it decodes to a buffer first.
+    private static void DecompressOverlapping(ReadOnlySpan<byte> input, int headerLength, Span<byte> output, int length)
+    {
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(length);
+        try
+        {
+            BlockDecompressor.Decompress(input, headerLength, buffer, length);
+            buffer.AsSpan(0, length).CopyTo(output);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    // The hot paths write through pointers, so don't trust the writer to keep its contract
+    private static Span<byte> GetSpan(IBufferWriter<byte> output, int length)
+    {
+        Span<byte> span = output.GetSpan(length);
+        if (span.Length < length)
+        {
+            ThrowHelper.ThrowInvalidOperationException("The IBufferWriter<byte> returned a span that is too short.");
+        }
+
+        return span;
     }
 
     /// <summary>

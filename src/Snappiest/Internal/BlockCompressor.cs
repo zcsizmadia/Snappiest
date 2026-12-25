@@ -116,6 +116,7 @@ internal static unsafe class BlockCompressor
     /// </summary>
     public static int CompressFragment(ReadOnlySpan<byte> fragment, Span<byte> output)
     {
+        ThrowHelper.ThrowIfBigEndian();
         if (fragment.Length > BlockSize || output.Length < MaxFragmentLength(fragment.Length))
         {
             ThrowHelper.ThrowArgumentException("Invalid fragment or output size.", nameof(output));
