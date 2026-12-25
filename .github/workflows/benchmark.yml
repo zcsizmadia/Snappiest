@@ -12,7 +12,7 @@ on:
         options: [ubuntu-24.04-arm, macos-latest, ubuntu-latest]
         default: ubuntu-24.04-arm
       classes:
-        description: Benchmark classes (JSON array of Block, Stream, SmallBlock, Messages, Crc)
+        description: Benchmark classes (JSON array of Block, Stream, SmallBlock, Messages, Crc, Parallel)
         default: '["Block", "Stream", "SmallBlock", "Messages", "Crc"]'
       job:
         description: BenchmarkDotNet job

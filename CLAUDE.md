@@ -167,7 +167,7 @@ runners often have AVX-512 (6 of 8 probed; the Windows ones did not), so it can 
 Intel the combined 256-bit loop is slower than 256-bit folding alone.
 
 arm64 CRC (64 KB, CRC32 instruction / 4-lane folding / 8-lane folding / both kinds in one loop): Neoverse N2
-2591/2442/2426/1577 ns, Neoverse V3 2166/2570/2577/not measured, Apple M1 3509-4615/3196-3779/1754-2857/1947. Neoverse
+2591/2442/2426/1577 ns, Neoverse V3 2166/2570/2577/1295, Apple M1 3509-4615/3196-3779/1754-2857/1947. Neoverse
 does about 8 bytes per cycle with either kind, so more folding lanes don't help there and folding alone is slower on V3;
 the combined loop (`UpdateHybrid128`) is what pays.
 

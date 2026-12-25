@@ -27,7 +27,10 @@ public class ParallelBenchmarks
     [ParamsSource(nameof(Sources))]
     public string File { get; set; } = "";
 
-    [Params(2, 4, 8, 16)]
+    // No more threads than processors, except the smallest count so that a small machine still has one
+    public static IEnumerable<int> ThreadCounts => Enumerable.Range(1, 4).Select(i => 1 << i).Where(threads => threads == 2 || threads <= Environment.ProcessorCount);
+
+    [ParamsSource(nameof(ThreadCounts))]
     public int Threads { get; set; }
 
     [GlobalSetup]
