@@ -558,7 +558,16 @@ internal static unsafe class BlockDecompressor
                     return false;
                 }
 
-                Buffer.MemoryCopy(ip, op, length, length);
+                if (length <= 16 && ipEnd - ip >= 16 && opEnd - op >= 16)
+                {
+                    // Short literal with room to over-copy: no call
+                    SimdCopy.Copy16(ip, op);
+                }
+                else
+                {
+                    Buffer.MemoryCopy(ip, op, length, length);
+                }
+
                 ip += length;
                 op += length;
                 return true;
