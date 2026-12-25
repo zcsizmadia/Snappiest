@@ -7,6 +7,11 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AnalysisLevel>latest-recommended</AnalysisLevel>
     <Deterministic>true</Deterministic>
+    <!-- A strong name only gives the assembly an identity, it is not a security feature: the key is public on purpose.
+         Tests and benchmarks are signed too, because they use internals of the library. -->
+    <SignAssembly>true</SignAssembly>
+    <AssemblyOriginatorKeyFile>$(MSBuildThisFileDirectory)src/Snappiest.snk</AssemblyOriginatorKeyFile>
+    <SnappiestPublicKey>00240000048000001401000006020000002400005253413100080000010001000dd52a213a6177249a1204c31945fdf2431a9298e966b0878c68ccb3b77f3ad6e7f85c9bd6fd66757dc9787a42d7f7fe525199b8f125946d3e93f1f654475605e00605695dcf21b7001db9801c970013b416cb4f3ac5af3cda6d4c66b9550abb07d0a078d8ff748ec4ecb69cd9d27de73e3c09f68f5695e970e0d182104f99a8fe4a097cb5039e6291591aa7d8e6d8d5655e39a9f12dbcfa9f6b59e694567b636d51f134f74137259166aa63ab1535641e9d6bc6ff4df684df1fecaccca0958e43fdc050f508019bb48e52408a6ef4b43393c08bf3e61dbcb62810cd3442c7202444b4000aa9403a0e38c9db74819647b404db22bda16c55cee723b30f0858ca</SnappiestPublicKey>
   </PropertyGroup>
 
 </Project>

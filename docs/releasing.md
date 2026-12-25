@@ -25,4 +25,8 @@ GitHub OIDC token for a short-lived API key, so no long-lived key is stored in t
    waits for approval if the environment requires it, pushes the `.nupkg` and `.snupkg` to nuget.org and creates the
    GitHub release with generated notes. Tags with a suffix (`v0.10.0-rc.1`) are published as pre-releases.
 
+4. Set `PackageValidationBaselineVersion` in `src/Snappiest/Snappiest.csproj` to the version just published, through a
+   pull request. `dotnet pack` (also in CI) then fails if the public API breaks compatibility with it, including
+   renamed parameters.
+
 A published version cannot be replaced on nuget.org, only unlisted, so check the dry run before tagging.

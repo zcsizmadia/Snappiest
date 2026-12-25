@@ -12,11 +12,19 @@
     <Copyright>Copyright 2026 zcsizmadia and Snappiest contributors; portions copyright Google Inc.</Copyright>
   </PropertyGroup>
 
+  <!-- "dotnet pack" fails if the public API breaks compatibility with the last release -->
+  <PropertyGroup>
+    <EnablePackageValidation>true</EnablePackageValidation>
+    <PackageValidationBaselineVersion>1.0.1</PackageValidationBaselineVersion>
+    <ApiCompatEnableRuleCannotChangeParameterName>true</ApiCompatEnableRuleCannotChangeParameterName>
+    <ApiCompatEnableRuleAttributesMustMatch>true</ApiCompatEnableRuleAttributesMustMatch>
+  </PropertyGroup>
+
   <ItemGroup>
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
     <None Include="..\..\LICENSE" Pack="true" PackagePath="\" />
-    <InternalsVisibleTo Include="Snappiest.Tests" />
-    <InternalsVisibleTo Include="Snappiest.Benchmarks" />
+    <InternalsVisibleTo Include="Snappiest.Tests" Key="$(SnappiestPublicKey)" />
+    <InternalsVisibleTo Include="Snappiest.Benchmarks" Key="$(SnappiestPublicKey)" />
   </ItemGroup>
 
 </Project>
