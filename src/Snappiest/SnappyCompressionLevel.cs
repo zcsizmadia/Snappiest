@@ -11,7 +11,7 @@ public enum SnappyCompressionLevel
 
     /// <summary>
     /// Searches for longer matches: usually smaller output that also decompresses faster, for slower compression.
-    /// Corresponds to level 2 of google/snappy, which calls it experimental.
+    /// Corresponds to level 2 of google/snappy.
     /// </summary>
     Smaller = 2,
 }
