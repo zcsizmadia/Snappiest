@@ -7,6 +7,8 @@ namespace Snappiest.Internal;
 /// <remarks>
 /// snappy-java: a header (<see cref="JavaHeader"/>), then [compressed length][Snappy block] until the end. Concatenated
 /// streams put another header where a length is expected; read as a length, its first 4 bytes are negative.
+/// Kafka also carries raw Snappy blocks without any framing (librdkafka writes them), so data that doesn't start with
+/// the header's magic is read to its end and decoded as one block, as snappy-java and librdkafka do.
 /// Hadoop: [uncompressed length] followed by [compressed length][Snappy block] until that many bytes are produced, and
 /// so on. All lengths are 4 byte big-endian signed integers.
 /// </remarks>
@@ -18,6 +20,9 @@ internal sealed class FramedDecoder(SnappyFraming framing, int maxBlockLength) :
     private const int LengthBytes = sizeof(int);
     private const int InitialInputSize = 80 * 1024;
 
+    // A tag of up to 5 bytes (a literal with a 4 byte length) and one literal byte can produce a single byte
+    private const int MaxInputPerOutputByte = 6;
+
     private byte[]? _input = ArrayPool<byte>.Shared.Rent(InitialInputSize);
     private int _inputStart;
     private int _inputEnd;
@@ -28,6 +33,9 @@ internal sealed class FramedDecoder(SnappyFraming framing, int maxBlockLength) :
 
     // snappy-java: whether the first header is still to come. Hadoop: what is left of the current block.
     private bool _expectHeader = framing == SnappyFraming.SnappyJava;
+    private bool _started;
+    private bool _raw;
+    private bool _endOfInput;
     private int _blockRemaining;
 
     /// <summary>Magic, then version 1, readable by version 1.</summary>
@@ -48,21 +56,37 @@ internal sealed class FramedDecoder(SnappyFraming framing, int maxBlockLength) :
             }
 
             ReadOnlySpan<byte> input = _input.AsSpan(_inputStart, _inputEnd - _inputStart);
+            if (_raw)
+            {
+                return DecodeRaw(input, destination);
+            }
+
             if (_expectHeader)
             {
+                ReadOnlySpan<byte> magic = JavaHeader.Slice(0, MagicLength);
+                int compare = Math.Min(input.Length, MagicLength);
+                if (!input.Slice(0, compare).SequenceEqual(magic.Slice(0, compare)))
+                {
+                    if (_started)
+                    {
+                        throw new InvalidDataException("Invalid snappy-java header.");
+                    }
+
+                    // A valid block can't be mistaken for the header: the magic would declare 10,626 bytes and then
+                    // start with a copy
+                    _raw = true;
+                    continue;
+                }
+
                 if (input.Length < JavaHeaderLength)
                 {
                     return 0;
                 }
 
                 // Like snappy-java, don't check the version fields: there has only been version 1
-                if (!input.StartsWith(JavaHeader.Slice(0, MagicLength)))
-                {
-                    throw new InvalidDataException("The data doesn't start with a snappy-java header.");
-                }
-
                 _inputStart += JavaHeaderLength;
                 _expectHeader = false;
+                _started = true;
                 continue;
             }
 
@@ -108,6 +132,42 @@ internal sealed class FramedDecoder(SnappyFraming framing, int maxBlockLength) :
                 return written;
             }
         }
+    }
+
+    // The end of the input is the only end a raw block has, so this waits for Complete
+    private int DecodeRaw(ReadOnlySpan<byte> input, Span<byte> destination)
+    {
+        if (input.IsEmpty)
+        {
+            return 0; // decoded
+        }
+
+        // Fail early on other data, instead of buffering all of it
+        OperationStatus status = VarInt.TryRead(input, out uint length, out int headerLength);
+        if (status == OperationStatus.InvalidData
+            || (status == OperationStatus.Done
+                && (length > (uint)maxBlockLength || input.Length - headerLength > (long)length * MaxInputPerOutputByte))
+            || input.Length > maxBlockLength)
+        {
+            throw new InvalidDataException(
+                "The data has no snappy-java header and isn't a raw Snappy block, or is above the maximum length.");
+        }
+
+        if (!_endOfInput)
+        {
+            return 0;
+        }
+
+        int written = DecodeBlock(input, destination);
+        _inputStart = _inputEnd;
+        if (written == 0 && _outputEnd > 0)
+        {
+            written = Math.Min(destination.Length, _outputEnd);
+            _output.AsSpan(0, written).CopyTo(destination);
+            _outputStart = written;
+        }
+
+        return written;
     }
 
     // Returns 0 if the block went to the output buffer (or is empty)
@@ -172,14 +232,24 @@ internal sealed class FramedDecoder(SnappyFraming framing, int maxBlockLength) :
 
     public void Commit(int count) => _inputEnd += count;
 
-    /// <summary>Checks that the end of the input is at the end of a block.</summary>
+    /// <summary>Called at the end of the input, which must be at the end of a block.</summary>
+    /// <returns><c>true</c> if <see cref="Decode"/> can now decode more data.</returns>
     /// <exception cref="InvalidDataException">The data is truncated.</exception>
-    public void Complete()
+    public bool Complete()
     {
+        if (_raw)
+        {
+            bool more = !_endOfInput;
+            _endOfInput = true;
+            return more;
+        }
+
         if (_inputEnd > _inputStart || _blockRemaining > 0)
         {
             throw new InvalidDataException("The compressed data is truncated.");
         }
+
+        return false;
     }
 
     public void Dispose()

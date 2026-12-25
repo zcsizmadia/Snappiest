@@ -10,8 +10,13 @@ namespace Snappiest;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The format is a 16 byte header, then blocks that each follow their compressed length. This class handles only that
-/// format; it doesn't talk to Kafka or parse its messages.
+/// The format is a 16 byte header, then blocks that each follow their compressed length. This class handles only the
+/// compressed bytes; it doesn't talk to Kafka or parse its messages.
+/// </para>
+/// <para>
+/// Some Kafka clients, such as librdkafka (used by Confluent's .NET client), write a raw Snappy block without this
+/// framing. Decompression recognizes that by the missing header and reads the data to its end, as one block of at most
+/// the maximum block length. Compression always writes the framing, which these clients read too.
 /// </para>
 /// <para>
 /// Malformed data, or data that ends inside a block, throws <see cref="InvalidDataException"/>. The format has no
