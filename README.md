@@ -127,8 +127,13 @@ decompressor.CopyTo(destination);
 
 ### Smaller output (opt-in)
 
-`SnappyCompressionLevel.Smaller` searches for longer matches, like level 2 of google/snappy, but
-skips incompressible data faster. The output is ordinary Snappy data that any reader accepts.
+Two levels trade compression speed for smaller output, which also decompresses faster. The output is ordinary Snappy
+data that any reader accepts.
+
+- `SnappyCompressionLevel.Smaller` searches for longer matches, like level 2 of google/snappy, but skips incompressible
+  data faster.
+- `SnappyCompressionLevel.Smallest` works out the cheapest encoding of each 64 KB. It is slow (10-23 MB/s per thread on
+  compressible data), so use it for data that is written once and read often.
 
 ```csharp
 var options = new SnappyCompressionOptions { Level = SnappyCompressionLevel.Smaller };
@@ -142,17 +147,17 @@ var both = new SnappyCompressionOptions { Level = SnappyCompressionLevel.Smaller
 
 Compared with the default level (.NET 10, EPYC 7543):
 
-| File | Compressed size | Compression time | Decompression time |
-| --- | ---: | ---: | ---: |
-| `kppkn.gtb` | -17.2% | 1.54x | 0.74x |
-| `alice29.txt` | -9.6% | 1.68x | 0.89x |
-| `html` | -7.0% | 1.62x | 0.90x |
-| `urls.10K` | -5.1% | 1.46x | 0.95x |
-| `json_api.json` | -3.6% | 1.63x | 0.96x |
-| `fireworks.jpeg` | 0% | 1.84x | 0.99x |
+| File | Size, `Smaller` | `Smallest` | Compression time, `Smaller` | `Smallest` | Decompression time, `Smaller` | `Smallest` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `kppkn.gtb` | -17.2% | -30.4% | 1.56x | 81x | 0.75x | 0.66x |
+| `alice29.txt` | -9.6% | -21.9% | 1.69x | 33x | 0.89x | 0.75x |
+| `html` | -7.0% | -17.6% | 1.62x | 124x | 0.91x | 0.77x |
+| `json_api.json` | -3.6% | -15.1% | 1.63x | 116x | 0.96x | 0.73x |
+| `urls.10K` | -5.1% | -11.3% | 1.45x | 33x | 0.95x | 0.84x |
+| `fireworks.jpeg` | 0% | 0% | 1.64x | 354x | 1.00x | 1.01x |
 
-It suits data that is written once and read often. It gains nothing on data that is already
-compressed. The default level and all Snappier-compatible members are unchanged.
+Neither gains anything on data that is already compressed. The default level and all Snappier-compatible members are
+unchanged.
 
 ### Parallel compression and decompression (opt-in)
 

@@ -164,6 +164,13 @@ Compressor (`BlockCompressor`, same algorithm and output size as Snappier):
   more memory per thread. The step grows with the distance since the last match (`SkipBits` = 7, like s2): jpeg 4.2x and
   pdf 2x faster than google/snappy's rule for 0.02% more output, 1-3% slower on compressible files; 6 and 8 were worse
   overall.
+- `Smallest` (`BlockCompressorOptimal`): hash chains, then the cheapest encoding by dynamic programming from the end.
+  Trying only the longest match per position (not every shorter length) costs almost nothing in size: 1.6% above an
+  exhaustive parse (1,355,615 vs. 1,334,437 bytes for 11 corpus files). A tag costs an extra 1/2 byte: 0.5% larger than
+  without, 9% faster to decode. Carrying the previous position's match on and searching less when it is good was no
+  better than just a shorter chain.
+- A single 64 byte AVX-512 copy in the decoder's `MemCopy64`: Zen 4 and 5 1-13% slower on whole files, Xeon 8573C and
+  6975P-C 5-11% faster on json but up to 4% slower elsewhere; distinct 16 KB messages 2-11% faster, 1 KB 2-9% slower.
 - Software prefetching (Zen 3, 96 MB of distinct blocks): 256-1024 bytes ahead of the decoder's input 0-15% slower, ahead
   of the compressor's matches 1-2% slower. The hardware prefetchers already handle sequential input.
 - Compressing to an `IBufferWriter` through a pooled buffer when its current span is too short, to not request the worst

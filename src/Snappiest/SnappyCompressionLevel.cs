@@ -14,4 +14,10 @@ public enum SnappyCompressionLevel
     /// Corresponds to level 2 of google/snappy.
     /// </summary>
     Smaller = 2,
+
+    /// <summary>
+    /// Works out the smallest encoding of each 64KB instead of taking the first good match: the smallest output, which
+    /// also decompresses fastest, for much slower compression. For data that is written once and read often.
+    /// </summary>
+    Smallest = 3,
 }

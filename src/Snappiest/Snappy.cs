@@ -311,9 +311,12 @@ public static class Snappy
             ThrowHelper.ThrowInvalidOperationException("Input and output spans must not overlap.");
         }
 
-        return options.Level == SnappyCompressionLevel.Smaller
-            ? TryCompress<SmallerLevel>(input, output, options.Parallel, out bytesWritten)
-            : TryCompress<FastestLevel>(input, output, options.Parallel, out bytesWritten);
+        return options.Level switch
+        {
+            SnappyCompressionLevel.Smaller => TryCompress<SmallerLevel>(input, output, options.Parallel, out bytesWritten),
+            SnappyCompressionLevel.Smallest => TryCompress<SmallestLevel>(input, output, options.Parallel, out bytesWritten),
+            _ => TryCompress<FastestLevel>(input, output, options.Parallel, out bytesWritten),
+        };
     }
 
     private static bool TryCompress<TLevel>(ReadOnlySpan<byte> input, Span<byte> output, SnappyParallelOptions? parallel, out int bytesWritten)
@@ -340,6 +343,10 @@ public static class Snappy
         if (options.Level == SnappyCompressionLevel.Smaller)
         {
             CompressSequence<SmallerLevel>(input, output);
+        }
+        else if (options.Level == SnappyCompressionLevel.Smallest)
+        {
+            CompressSequence<SmallestLevel>(input, output);
         }
         else
         {

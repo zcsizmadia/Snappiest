@@ -28,9 +28,7 @@ internal static class CompressTarget
 
     private static readonly SnappyCompressionOptions Fastest = new();
 
-    private static readonly SnappyCompressionOptions Smaller = new() { Level = SnappyCompressionLevel.Smaller };
-
-    private static readonly SnappyCompressionOptions SmallerParallel = new() { Level = SnappyCompressionLevel.Smaller, Parallel = Parallel };
+    private static readonly SnappyCompressionLevel[] Levels = [SnappyCompressionLevel.Smaller, SnappyCompressionLevel.Smallest];
 
     private static readonly SnappyCompressionOptions FastestParallel = new() { Parallel = Parallel };
 
@@ -67,15 +65,24 @@ internal static class CompressTarget
         Check.That(error is null, $"the spec decoder rejects the compressed stream ({error})");
         Same("ReferenceFraming", input, referenceStream);
 
-        // The smaller level: different bytes, the same rules
-        byte[] small = Snappy.CompressToArray(input, Smaller);
-        Check.That(small.Length <= Snappy.GetMaxCompressedLength(input.Length), $"{small.Length} bytes (smaller level) is above the maximum compressed length");
-        Same("Compress(smaller, guarded, max length)", small, CompressGuarded(input, Snappy.GetMaxCompressedLength(input.Length), Smaller));
-        Same("Compress(smaller, guarded, exact length)", small, CompressGuarded(input, small.Length, Smaller));
-        Same("DecompressToArray(smaller)", input, Snappy.DecompressToArray(small));
-        reference = ReferenceDecoder.Decode(small, out why);
-        Check.That(reference is not null, $"the spec decoder rejects the block of the smaller level ({why})");
-        Same("ReferenceDecoder(smaller)", input, reference);
+        // The other levels: different bytes, the same rules
+        foreach (SnappyCompressionLevel level in Levels)
+        {
+            var options = new SnappyCompressionOptions { Level = level };
+            byte[] small = Snappy.CompressToArray(input, options);
+            Check.That(small.Length <= Snappy.GetMaxCompressedLength(input.Length), $"{small.Length} bytes (level {level}) is above the maximum compressed length");
+            Same($"Compress({level}, guarded, max length)", small, CompressGuarded(input, Snappy.GetMaxCompressedLength(input.Length), options));
+            Same($"Compress({level}, guarded, exact length)", small, CompressGuarded(input, small.Length, options));
+            Same($"DecompressToArray({level})", input, Snappy.DecompressToArray(small));
+            byte[]? decoded = ReferenceDecoder.Decode(small, out string whyNot);
+            Check.That(decoded is not null, $"the spec decoder rejects the block of level {level} ({whyNot})");
+            Same($"ReferenceDecoder({level})", input, decoded);
+            Coverage.Untraced(() =>
+            {
+                Same($"CompressToArray({level}, parallel)", small, Snappy.CompressToArray(input, new SnappyCompressionOptions { Level = level, Parallel = Parallel }));
+                return true;
+            });
+        }
 
         // Parallel output must be identical to single-threaded
         Coverage.Untraced(() =>
@@ -84,7 +91,6 @@ internal static class CompressTarget
             Same("Compress(parallel, guarded, max length)", block, CompressGuarded(input, Snappy.GetMaxCompressedLength(input.Length), FastestParallel));
             Same("Compress(parallel, guarded, exact length)", block, CompressGuarded(input, block.Length, FastestParallel));
             Check.That(!Snappy.TryCompress(input, shortOutput, out _, Parallel), "TryCompress(parallel) succeeded with one byte too few");
-            Same("CompressToArray(smaller, parallel)", small, Snappy.CompressToArray(input, SmallerParallel));
             Same("SnappyStream(parallel)", stream, CompressStream(input, Parallel, piecewise: false));
             Same("SnappyStream(parallel, piecewise)", stream, CompressStream(input, Parallel, piecewise: true));
             Same("SnappyStream(parallel, flushed)", flushed, CompressStream(input, Parallel, piecewise: true, flush: true));
