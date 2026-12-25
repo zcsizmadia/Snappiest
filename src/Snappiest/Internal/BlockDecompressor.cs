@@ -651,15 +651,30 @@ internal static unsafe class BlockDecompressor
 
         // Two tags per iteration: the limits leave room for both, and checking them once per pair halves the loop
         // overhead (as in google/snappy).
-        do
+        if (AdvSimd.Arm64.IsSupported)
         {
-            if (!DecodeTag<TMode>(ref ip, ref tag, ref op, ref deferredSrc, ref deferredLength, opBase, table, safeSource, redirectBound, delta)
-                || !DecodeTag<TMode>(ref ip, ref tag, ref op, ref deferredSrc, ref deferredLength, opBase, table, safeSource, redirectBound, delta))
+            do
             {
-                break;
+                if (!DecodeTagArm64<TMode>(ref ip, ref tag, ref op, ref deferredSrc, ref deferredLength, opBase, table, safeSource, redirectBound, delta)
+                    || !DecodeTagArm64<TMode>(ref ip, ref tag, ref op, ref deferredSrc, ref deferredLength, opBase, table, safeSource, redirectBound, delta))
+                {
+                    break;
+                }
             }
+            while (ip < ipLimitMinSlop && op + deferredLength < opLimitMinSlop);
         }
-        while (ip < ipLimitMinSlop && op + deferredLength < opLimitMinSlop);
+        else
+        {
+            do
+            {
+                if (!DecodeTag<TMode>(ref ip, ref tag, ref op, ref deferredSrc, ref deferredLength, opBase, table, safeSource, redirectBound, delta)
+                    || !DecodeTag<TMode>(ref ip, ref tag, ref op, ref deferredSrc, ref deferredLength, opBase, table, safeSource, redirectBound, delta))
+                {
+                    break;
+                }
+            }
+            while (ip < ipLimitMinSlop && op + deferredLength < opLimitMinSlop);
+        }
 
         ip--;
 
@@ -688,49 +703,17 @@ internal static unsafe class BlockDecompressor
         where TMode : struct, ITailMode
     {
         byte* oldIp = ip;
-        nint lengthMinusOffset = AdvSimd.Arm64.IsSupported ? 0 : table[tag];
+        nint lengthMinusOffset = table[tag];
+
+        // Advance to the next tag. Both candidates are loaded before selecting, which keeps the ip dependency
+        // chain short; there is always enough input slop for the speculative loads.
         nuint tagType = tag & 3;
-
-        // arm64 branches on literals, x64 selects without a branch. The branch leaves fewer instructions per tag:
-        // measured 3-55% faster on Neoverse N2 and V3 for blocks from 256 bytes up. On Zen 3 selecting with branches
-        // was slower.
-        if (AdvSimd.Arm64.IsSupported && tagType == 0)
-        {
-            nuint literal = (tag >> 2) + 1;
-            if (literal > 60)
-            {
-                // Long literal
-                return false;
-            }
-
-            tag = oldIp[literal];
-            ip = oldIp + 1 + literal;
-            SimdCopy.MemCopy64(op, deferredSrc, deferredLength);
-            op += deferredLength;
-            deferredSrc = oldIp;
-            deferredLength = literal;
-            return true;
-        }
-
-        nuint literalMask = 0;
-        if (AdvSimd.Arm64.IsSupported)
-        {
-            // Only copies get here
-            lengthMinusOffset = table[tag];
-            tag = oldIp[tagType];
-            ip = oldIp + 1 + tagType;
-        }
-        else
-        {
-            // Advance to the next tag. Both candidates are loaded before selecting, which keeps the ip dependency
-            // chain short; there is always enough input slop for the speculative loads.
-            literalMask = (nuint)(((nint)tagType - 1) >> 63); // all ones for literals
-            nuint literalLength = tag >> 2;
-            nuint tagLiteral = oldIp[1 + literalLength];
-            nuint tagCopy = oldIp[tagType];
-            tag = (tagLiteral & literalMask) | (tagCopy & ~literalMask);
-            ip = oldIp + 1 + (((1 + literalLength) & literalMask) | (tagType & ~literalMask));
-        }
+        nuint literalMask = (nuint)(((nint)tagType - 1) >> 63); // all ones for literals
+        nuint literalLength = tag >> 2;
+        nuint tagLiteral = oldIp[1 + literalLength];
+        nuint tagCopy = oldIp[tagType];
+        tag = (tagLiteral & literalMask) | (tagCopy & ~literalMask);
+        ip = oldIp + 1 + (((1 + literalLength) & literalMask) | (tagType & ~literalMask));
 
         // Offset bytes after the tag, masked by type (0, 0xFF, 0xFFFF, 0) with a table lookup like google's x86
         // ExtractOffset: 3 instructions per tag fewer than shifting a packed constant (measured 2-6% faster)
@@ -770,7 +753,7 @@ internal static unsafe class BlockDecompressor
         // Copies read from earlier output, literals from the input
         byte* opNext = op + deferredLength;
         byte* copySrc = opNext + lengthMinOffset - length;
-        if (copySrc < opBase && (AdvSimd.Arm64.IsSupported || tagType != 0))
+        if (copySrc < opBase && tagType != 0)
         {
             ip = oldIp;
             return false;
@@ -782,12 +765,106 @@ internal static unsafe class BlockDecompressor
             copySrc += delta & ((nint)(copySrc - redirectBound) >> 63);
         }
 
-        byte* from = AdvSimd.Arm64.IsSupported
-            ? copySrc
-            : (byte*)(((nuint)oldIp & literalMask) | ((nuint)copySrc & ~literalMask));
+        byte* from = (byte*)(((nuint)oldIp & literalMask) | ((nuint)copySrc & ~literalMask));
         SimdCopy.MemCopy64(op, deferredSrc, deferredLength);
         op = opNext;
         deferredSrc = from;
+        deferredLength = (nuint)length;
+        return true;
+    }
+
+    /// <summary>
+    /// The arm64 version of <see cref="DecodeTag"/>: literals get their own branch, which leaves fewer instructions
+    /// per tag (measured 3-55% faster on Neoverse N2 and V3 for blocks from 256 bytes up; on Zen 3 selecting with
+    /// branches was slower).
+    /// </summary>
+    /// <remarks>
+    /// Keep the two versions in separate methods. As one method with <c>IsSupported</c> checks, x64 decoded messages of
+    /// 256 bytes and more 20-25% slower in processes that had decoded tiny messages first.
+    /// </remarks>
+    /// <returns><c>false</c>, with <paramref name="ip"/> just past the tag, if the tag needs the slow path.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool DecodeTagArm64<TMode>(ref byte* ip, ref nuint tag, ref byte* op, ref byte* deferredSrc, ref nuint deferredLength,
+        byte* opBase, short* table, byte* safeSource, byte* redirectBound, nint delta)
+        where TMode : struct, ITailMode
+    {
+        byte* oldIp = ip;
+        nuint tagType = tag & 3;
+
+        if (tagType == 0)
+        {
+            nuint literal = (tag >> 2) + 1;
+            if (literal > 60)
+            {
+                // Long literal
+                return false;
+            }
+
+            tag = oldIp[literal];
+            ip = oldIp + 1 + literal;
+            SimdCopy.MemCopy64(op, deferredSrc, deferredLength);
+            op += deferredLength;
+            deferredSrc = oldIp;
+            deferredLength = literal;
+            return true;
+        }
+
+        nint lengthMinusOffset = table[tag];
+        tag = oldIp[tagType];
+        ip = oldIp + 1 + tagType;
+
+        // Offset bytes after the tag, masked by type (0, 0xFF, 0xFFFF, 0) with a table lookup like google's x86
+        // ExtractOffset: 3 instructions per tag fewer than shifting a packed constant (measured 2-6% faster)
+        uint next = Unsafe.ReadUnaligned<ushort>(oldIp);
+        nint extracted = (nint)(next & *(ushort*)((byte*)table + OffsetMasks + (tagType * 2)));
+        nint length = lengthMinusOffset & 0xFF;
+        nint lengthMinOffset = lengthMinusOffset - extracted;
+
+        if (lengthMinOffset > 0)
+        {
+            if ((length & 0x80) != 0)
+            {
+                // Long literal or copy-4
+                ip = oldIp;
+                return false;
+            }
+
+            // A copy whose source overlaps its destination (offset < length)
+            SimdCopy.MemCopy64(op, deferredSrc, deferredLength);
+            op += deferredLength;
+            deferredSrc = safeSource;
+            deferredLength = 0;
+
+            nuint offset = (nuint)(length - lengthMinOffset);
+            if (offset - 1 >= (nuint)(op - opBase))
+            {
+                // Zero offset, or before the start of the output
+                ip = oldIp;
+                return false;
+            }
+
+            SimdCopy.Copy64BytesWithPatternExtension(op, offset);
+            op += length;
+            return true;
+        }
+
+        byte* opNext = op + deferredLength;
+        byte* copySrc = opNext + lengthMinOffset - length;
+        if (copySrc < opBase)
+        {
+            ip = oldIp;
+            return false;
+        }
+
+        if (TMode.Redirect)
+        {
+            // Output tail in its scratch: a source before the scratch's prefix is in the real output
+            copySrc += delta & ((nint)(copySrc - redirectBound) >> 63);
+        }
+
+        SimdCopy.MemCopy64(op, deferredSrc, deferredLength);
+        op = opNext;
+        deferredSrc = copySrc;
         deferredLength = (nuint)length;
         return true;
     }

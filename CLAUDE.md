@@ -86,6 +86,10 @@ The `dotnet` CLI is at `C:\Program Files\dotnet\dotnet.exe` (not on PATH in Clau
   memory (`[rbp-0x30]`). This was the cause of the old "40% slower with a ref helper" and of the 1-4 KB html losses
   on .NET 11 (1 KB: 236 -> 309-378 ns). `DecompressBranchless` takes them by value and returns a `Positions` struct.
   Inline-only helpers (`AggressiveInlining`, like `DecodeTagChecked`) are fine.
+- Keep x64 and arm64 variants of a hot loop body in **separate methods**, not in one method with `IsSupported` checks. The
+  merged `DecodeTag` gave identical x64 machine code after a history of large blocks, but after tiny messages x64
+  decoded 256 B - 64 KB distinct messages 20-25% slower (1 KB: 367 -> 446 ns). Compare codegen changes with
+  `MessageMixBenchmarks`, whose tiny sizes run first in the same process, not only with a large-only disassembly.
 - Check codegen with `DOTNET_JitDisasm=<method> DOTNET_JitStdOutFile=/tmp/x.asm` on the remote host and look for
   the `Tier1` listing; `DOTNET_JitDisasmSummary=1` shows which methods tiered and whether they were inlined (a
   much smaller Tier1 code size for the caller means a callee stopped being inlined). `perf` works on the remote host
@@ -113,8 +117,8 @@ Decoder (`BlockDecompressor`, about 11 cycles/tag, of which about 8 are the tag-
   than tail redirection. Tail scratch of 256 B / 1 KB instead of 128 B, or copying a short input whole (256 B):
   slower (more live values per tag in the tail loop, bigger copy-out).
 
-arm64 decoder (GitHub's Neoverse N2 and V3 runners, Apple M1; a separate `AdvSimd.Arm64.IsSupported` path in
-`DecodeTag`, x64 machine code unchanged). Speed relative to Snappier on html / alice29 / 256 distinct 16 KB messages:
+arm64 decoder (GitHub's Neoverse N2 and V3 runners, Apple M1; a separate method,
+`DecodeTagArm64`). Speed relative to Snappier on html / alice29 / 256 distinct 16 KB messages:
 - Fully branchless, as on x64: N2 0.94 / 0.99 / 1.22x, V3 0.92 / 0.83 / 1.29x.
 - Literals in their own branch, copies without selects (what we use): N2 1.46 / 1.25 / 1.31x, V3 1.38 / 1.28 / 1.33x,
   and faster than Snappier on every input on all three CPUs.
