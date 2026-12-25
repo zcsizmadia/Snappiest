@@ -8,15 +8,15 @@ namespace Snappiest.Fuzz;
 /// by <see cref="ReferenceDecoder"/> and a bitwise CRC-32C. The referee for the stream target.
 /// </summary>
 /// <remarks>
-/// Two choices follow Snappiest (and Snappier) rather than the letter of the spec: the stream identifier is not
-/// required to come first, and a compressed chunk body may not be longer than the largest one a compressor can emit
-/// for 64KB (4 + <see cref="Snappy.GetMaxCompressedLength"/>(65536) bytes).
+/// One choice follows Snappiest (and Snappier) rather than the letter of the spec: the stream identifier is not
+/// required to come first. A longer chunk body than the limit here can't decode to 64KB or less.
 /// </remarks>
 internal static class ReferenceFraming
 {
     private const int MaxChunkData = 1 << 16;
 
-    private static readonly int MaxDataChunkBody = 4 + Snappy.GetMaxCompressedLength(MaxChunkData);
+    // Checksum, length, and 65,536 literals of one byte with 5 byte tags
+    private const int MaxDataChunkBody = 4 + 5 + (6 * MaxChunkData);
 
     private static readonly uint[] CrcTable = BuildCrcTable();
 

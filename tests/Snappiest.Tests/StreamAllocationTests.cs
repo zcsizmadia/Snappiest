@@ -66,22 +66,18 @@ public class StreamAllocationTests
     }
 
     [Test]
-    public async Task WriteAsync_BufferedAfterAFailedWrite_IsFlushedOnDispose()
+    public async Task WriteAsync_AfterAFailedWrite_FailsAndDisposeWritesNothing()
     {
         byte[] data = TestData.GenerateText(new Random(9), 1000);
         using var output = new FailFirstWriteStream();
         await using (var compressor = new SnappyStream(output, CompressionMode.Compress, leaveOpen: true))
         {
-            // The first write fails while writing the stream header; its data is already buffered
+            // The first write fails while writing the stream header; the small write after it must not be buffered
             await Assert.That(async () => await compressor.WriteAsync(data)).Throws<IOException>();
-            await compressor.WriteAsync(data);
+            await Assert.That(async () => await compressor.WriteAsync(data)).Throws<IOException>();
         }
 
-        byte[] stream = [0xff, 0x06, 0x00, 0x00, .. "sNaPpY"u8, .. output.ToArray()];
-        using var decompressor = new SnappyStream(new MemoryStream(stream), CompressionMode.Decompress);
-        using var decompressed = new MemoryStream();
-        decompressor.CopyTo(decompressed);
-        await Assert.That(TestData.Same([.. data, .. data], decompressed.ToArray())).IsTrue();
+        await Assert.That(output.Length).IsEqualTo(0);
     }
 
     [Test]

@@ -170,6 +170,7 @@ public sealed class SnappyStream : Stream
     {
         EnsureNotDisposed();
 
+        _compressor?.ThrowIfFailed();
         if (_mode == CompressionMode.Compress && _wroteBytes)
         {
             _compressor!.Flush(_stream);
@@ -187,6 +188,11 @@ public sealed class SnappyStream : Stream
         if (cancellationToken.IsCancellationRequested)
         {
             return Task.FromCanceled(cancellationToken);
+        }
+
+        if (_compressor is { Failed: true })
+        {
+            return Task.FromException(SnappyStreamCompressor.CreateFailedException());
         }
 
         // Claim the stream even when there is nothing to flush, so a flush during a pending write is rejected
@@ -243,16 +249,11 @@ public sealed class SnappyStream : Stream
         EnsureDecompressionMode();
         EnsureNotDisposed();
 
-        if (buffer.IsEmpty)
-        {
-            return 0;
-        }
-
         SnappyStreamDecompressor decompressor = _decompressor!;
         while (true)
         {
             int read = decompressor.Read(buffer);
-            if (read > 0)
+            if (read > 0 || (buffer.IsEmpty && !decompressor.NeedsInput()))
             {
                 return read;
             }
@@ -260,6 +261,11 @@ public sealed class SnappyStream : Stream
             int bytes = _stream.Read(decompressor.GetInputBuffer().Span);
             if (bytes <= 0)
             {
+                if (buffer.IsEmpty)
+                {
+                    return 0;
+                }
+
                 decompressor.Complete();
                 return 0;
             }
@@ -286,11 +292,6 @@ public sealed class SnappyStream : Stream
             return ValueTask.FromCanceled<int>(cancellationToken);
         }
 
-        if (buffer.IsEmpty)
-        {
-            return ValueTask.FromResult(0);
-        }
-
         AsyncOperationStarting();
 
         // Complete synchronously when buffered input already holds data
@@ -305,7 +306,7 @@ public sealed class SnappyStream : Stream
             throw;
         }
 
-        if (read > 0)
+        if (read > 0 || (buffer.IsEmpty && !_decompressor.NeedsInput()))
         {
             AsyncOperationCompleting();
             return ValueTask.FromResult(read);
@@ -327,14 +328,18 @@ public sealed class SnappyStream : Stream
 
                 if (bytes <= 0)
                 {
-                    decompressor.Complete();
+                    if (!buffer.IsEmpty)
+                    {
+                        decompressor.Complete();
+                    }
+
                     return 0;
                 }
 
                 decompressor.CommitInput(bytes);
 
                 int read = decompressor.Read(buffer.Span);
-                if (read > 0)
+                if (read > 0 || (buffer.IsEmpty && !decompressor.NeedsInput()))
                 {
                     return read;
                 }
@@ -505,7 +510,7 @@ public sealed class SnappyStream : Stream
     {
         try
         {
-            if (disposing && _stream is not null && _mode == CompressionMode.Compress && _wroteBytes)
+            if (disposing && _stream is not null && _wroteBytes && _compressor is { Failed: false })
             {
                 Flush();
             }
@@ -534,7 +539,7 @@ public sealed class SnappyStream : Stream
     {
         try
         {
-            if (_stream is not null && _mode == CompressionMode.Compress && _wroteBytes)
+            if (_stream is not null && _wroteBytes && _compressor is { Failed: false })
             {
                 await FlushAsync().ConfigureAwait(false);
             }

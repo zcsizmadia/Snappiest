@@ -14,6 +14,9 @@ internal sealed class FramedStream : Stream
     private FramedDecoder? _decoder;
     private FramedEncoder? _encoder;
 
+    // A write to the base stream failed: its data is lost, so nothing more is written (see SnappyStreamCompressor)
+    private bool _failed;
+
     /// <summary>Checks the arguments for the public constructors, which use the same parameter names.</summary>
     /// <remarks><paramref name="owner"/> is the public stream, named in <see cref="ObjectDisposedException"/>.</remarks>
     public FramedStream(Stream owner, SnappyFraming framing, Stream stream, CompressionMode mode, bool leaveOpen, int maxBlockLength)
@@ -90,14 +93,15 @@ internal sealed class FramedStream : Stream
     public override int Read(Span<byte> buffer)
     {
         FramedDecoder decoder = GetDecoder();
-        if (buffer.IsEmpty)
-        {
-            return 0;
-        }
-
         int read;
         while ((read = decoder.Decode(buffer)) == 0)
         {
+            // A zero-byte read waits until there is data
+            if (buffer.IsEmpty && decoder.HasOutput)
+            {
+                return 0;
+            }
+
             int bytes = _stream!.Read(decoder.GetInputBuffer().Span);
             if (bytes == 0)
             {
@@ -134,14 +138,14 @@ internal sealed class FramedStream : Stream
     {
         FramedDecoder decoder = GetDecoder();
         cancellationToken.ThrowIfCancellationRequested();
-        if (buffer.IsEmpty)
-        {
-            return 0;
-        }
-
         int read;
         while ((read = decoder.Decode(buffer.Span)) == 0)
         {
+            if (buffer.IsEmpty && decoder.HasOutput)
+            {
+                return 0;
+            }
+
             int bytes = await _stream!.ReadAsync(decoder.GetInputBuffer(), cancellationToken).ConfigureAwait(false);
             if (bytes == 0)
             {
@@ -175,7 +179,7 @@ internal sealed class FramedStream : Stream
             buffer = buffer.Slice(encoder.Add(buffer, out ReadOnlyMemory<byte> output));
             if (!output.IsEmpty)
             {
-                _stream!.Write(output.Span);
+                WriteOutput(_stream!, output);
             }
         }
     }
@@ -200,7 +204,7 @@ internal sealed class FramedStream : Stream
             buffer = buffer.Slice(encoder.Add(buffer.Span, out ReadOnlyMemory<byte> output));
             if (!output.IsEmpty)
             {
-                await _stream!.WriteAsync(output, cancellationToken).ConfigureAwait(false);
+                await WriteOutputAsync(_stream!, output, cancellationToken).ConfigureAwait(false);
             }
         }
     }
@@ -209,12 +213,13 @@ internal sealed class FramedStream : Stream
     public override void Flush()
     {
         ObjectDisposedException.ThrowIf(_stream is null, _owner);
+        ThrowIfFailed();
         if (_encoder is not null)
         {
             ReadOnlyMemory<byte> output = _encoder.Flush();
             if (!output.IsEmpty)
             {
-                _stream.Write(output.Span);
+                WriteOutput(_stream, output);
             }
 
             _stream.Flush();
@@ -227,12 +232,13 @@ internal sealed class FramedStream : Stream
     public override async Task FlushAsync(CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_stream is null, _owner);
+        ThrowIfFailed();
         if (_encoder is not null)
         {
             ReadOnlyMemory<byte> output = _encoder.Flush();
             if (!output.IsEmpty)
             {
-                await _stream.WriteAsync(output, cancellationToken).ConfigureAwait(false);
+                await WriteOutputAsync(_stream, output, cancellationToken).ConfigureAwait(false);
             }
 
             await _stream.FlushAsync(cancellationToken).ConfigureAwait(false);
@@ -247,7 +253,7 @@ internal sealed class FramedStream : Stream
             _stream = null;
             try
             {
-                if (_encoder is not null)
+                if (_encoder is not null && !_failed)
                 {
                     stream.Write(_encoder.Finish().Span);
                 }
@@ -273,7 +279,7 @@ internal sealed class FramedStream : Stream
             _stream = null;
             try
             {
-                if (_encoder is not null)
+                if (_encoder is not null && !_failed)
                 {
                     await stream.WriteAsync(_encoder.Finish()).ConfigureAwait(false);
                 }
@@ -305,9 +311,32 @@ internal sealed class FramedStream : Stream
         return _decoder ?? throw new NotSupportedException("The stream was opened for compression.");
     }
 
+    private void WriteOutput(Stream stream, ReadOnlyMemory<byte> output)
+    {
+        _failed = true;
+        stream.Write(output.Span);
+        _failed = false;
+    }
+
+    private async ValueTask WriteOutputAsync(Stream stream, ReadOnlyMemory<byte> output, CancellationToken cancellationToken)
+    {
+        _failed = true;
+        await stream.WriteAsync(output, cancellationToken).ConfigureAwait(false);
+        _failed = false;
+    }
+
+    private void ThrowIfFailed()
+    {
+        if (_failed)
+        {
+            throw SnappyStreamCompressor.CreateFailedException();
+        }
+    }
+
     private FramedEncoder GetEncoder()
     {
         ObjectDisposedException.ThrowIf(_stream is null, _owner);
+        ThrowIfFailed();
         return _encoder ?? throw new NotSupportedException("The stream was opened for decompression.");
     }
 }

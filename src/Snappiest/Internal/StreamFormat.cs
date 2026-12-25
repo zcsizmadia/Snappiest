@@ -16,9 +16,17 @@ internal static class StreamFormat
     /// <summary>Maximum uncompressed bytes in a data chunk.</summary>
     public const int MaxChunkDataLength = 1 << 16;
 
-    /// <summary>Largest compressed or uncompressed data chunk body we accept (checksum + payload).</summary>
+    /// <summary>
+    /// Largest data chunk body that a sensible compressor writes (checksum + payload). The buffers are sized for it.
+    /// </summary>
     public static readonly int MaxDataChunkLength =
         ChecksumLength + Math.Max(MaxChunkDataLength, VarInt.MaxLength + BlockCompressor.MaxFragmentLength(MaxChunkDataLength));
+
+    /// <summary>
+    /// Largest compressed data chunk body that can be valid: every byte of output as a literal of its own, with the
+    /// longest tag (5 bytes). Legal, so chunks above <see cref="MaxDataChunkLength"/> are read too, but not in batches.
+    /// </summary>
+    public const int MaxInefficientChunkLength = ChecksumLength + VarInt.MaxLength + (6 * MaxChunkDataLength);
 
     /// <summary>The stream identifier chunk, including its header.</summary>
     public static ReadOnlySpan<byte> StreamHeader => [0xff, 0x06, 0x00, 0x00, 0x73, 0x4e, 0x61, 0x50, 0x70, 0x59];
