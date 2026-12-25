@@ -12,11 +12,13 @@ namespace Snappiest.Internal;
 /// <remarks>
 /// On x64 CPUs with 256-bit carry-less multiply (VPCLMULQDQ) the data is folded with 256-bit CLMULs; inputs of
 /// 16000+ bytes also run three CRC32 instruction lanes in the same loop (different execution units, measured 30% faster
-/// than folding alone on Zen 3). Folding alone was
-/// measured 10-23% faster than the CRC32 instruction on Zen 3. Otherwise the CRC32 instruction (SSE4.2, arm64 CRC32)
-/// is used: its throughput is about three times its latency, so large inputs are processed as three independent
-/// streams combined with a precomputed GF(2) shift. 128-bit folding (UpdateFolding) is kept for the 256-bit path's
-/// tail; on its own it is slower than the CRC32 instruction on Zen 3 (PCLMULQDQ throughput is half that of CRC32).
+/// than folding alone on Zen 3). Folding alone was measured 10-23% faster than the CRC32 instruction on Zen 3.
+/// arm64 also combines both, with 128-bit vectors, from 4080 bytes (64KB: 1.6x the speed of the CRC32 instruction on
+/// Neoverse N2, 2.4x on Apple M1).
+/// Otherwise the CRC32 instruction (SSE4.2, arm64 CRC32) is used: its throughput is about three times its latency, so
+/// large inputs are processed as three independent streams combined with a precomputed GF(2) shift. 128-bit folding
+/// (UpdateFolding) is kept for the tail of the 256-bit path; on its own it is slower than the CRC32 instruction on
+/// Zen 3 (PCLMULQDQ throughput is half that of CRC32).
 /// </remarks>
 internal static class Crc32C
 {
@@ -56,6 +58,12 @@ internal static class Crc32C
         if (Pclmulqdq.V256.IsSupported && Sse42.X64.IsSupported && source.Length >= 256)
         {
             return source.Length >= HybridBlock ? UpdateHybrid(state, source) : UpdateFolding256(state, source);
+        }
+
+        // Both kinds of instructions on arm64 too, with 128-bit vectors
+        if (System.Runtime.Intrinsics.Arm.Aes.IsSupported && Crc32.Arm64.IsSupported && source.Length >= ShortHybridSteps * Hybrid128Step)
+        {
+            return UpdateHybrid128(state, source);
         }
 
         return IsHardwareAccelerated ? UpdateHardware(state, source) : UpdateSoftware(state, source);
@@ -133,6 +141,86 @@ internal static class Crc32C
         }
 
         return state;
+    }
+
+    // Steps per block of UpdateHybrid128, chosen so that four long blocks and little else make up a 64KB chunk
+    private const int LongHybridSteps = 120;
+    private const int ShortHybridSteps = 30;
+
+    // Bytes per step: 64 folded, and 24 in each of three CRC32 lanes
+    private const int Hybrid128Step = 64 + (3 * 24);
+
+    private static readonly uint[] s_shiftLongHybrid = BuildShiftTable(24 * LongHybridSteps);
+    private static readonly uint[] s_shiftShortHybrid = BuildShiftTable(24 * ShortHybridSteps);
+
+    /// <summary>
+    /// Folding with four 128-bit lanes and three CRC32 instruction lanes in the same loop, over different parts of the
+    /// data. For arm64: on Neoverse cores both alone reach about 8 bytes per cycle, on different execution units.
+    /// </summary>
+    internal static uint UpdateHybrid128(uint state, ReadOnlySpan<byte> source)
+    {
+        while (source.Length >= LongHybridSteps * Hybrid128Step)
+        {
+            state = Hybrid128Block(state, ref MemoryMarshal.GetReference(source), LongHybridSteps, s_shiftLongHybrid);
+            source = source.Slice(LongHybridSteps * Hybrid128Step);
+        }
+
+        while (source.Length >= ShortHybridSteps * Hybrid128Step)
+        {
+            state = Hybrid128Block(state, ref MemoryMarshal.GetReference(source), ShortHybridSteps, s_shiftShortHybrid);
+            source = source.Slice(ShortHybridSteps * Hybrid128Step);
+        }
+
+        return UpdateHardware(state, source);
+    }
+
+    private static uint Hybrid128Block(uint state, ref byte p, int steps, uint[] shift)
+    {
+        // The folded part comes first, then the three lanes
+        ref byte c0 = ref Unsafe.Add(ref p, 64 * steps);
+        nint lane = 24 * steps;
+        uint crc0 = 0, crc1 = 0, crc2 = 0;
+
+        Vector128<ulong> k = s_fold512;
+        Vector128<ulong> x0 = Load(ref p) ^ Vector128.CreateScalar((ulong)state);
+        Vector128<ulong> x1 = Load(ref Unsafe.Add(ref p, 16));
+        Vector128<ulong> x2 = Load(ref Unsafe.Add(ref p, 32));
+        Vector128<ulong> x3 = Load(ref Unsafe.Add(ref p, 48));
+
+        while (true)
+        {
+            crc0 = Step(crc0, Unsafe.ReadUnaligned<ulong>(ref c0));
+            crc1 = Step(crc1, Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref c0, lane)));
+            crc2 = Step(crc2, Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref c0, 2 * lane)));
+            crc0 = Step(crc0, Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref c0, 8)));
+            crc1 = Step(crc1, Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref c0, lane + 8)));
+            crc2 = Step(crc2, Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref c0, (2 * lane) + 8)));
+            crc0 = Step(crc0, Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref c0, 16)));
+            crc1 = Step(crc1, Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref c0, lane + 16)));
+            crc2 = Step(crc2, Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref c0, (2 * lane) + 16)));
+
+            // The first 64 bytes are already loaded, so there is one fold less than CRC steps
+            if (--steps == 0)
+            {
+                break;
+            }
+
+            c0 = ref Unsafe.Add(ref c0, 24);
+            p = ref Unsafe.Add(ref p, 64);
+            x0 = Fold(x0, k) ^ Load(ref p);
+            x1 = Fold(x1, k) ^ Load(ref Unsafe.Add(ref p, 16));
+            x2 = Fold(x2, k) ^ Load(ref Unsafe.Add(ref p, 32));
+            x3 = Fold(x3, k) ^ Load(ref Unsafe.Add(ref p, 48));
+        }
+
+        Vector128<ulong> fold128 = s_fold128;
+        Vector128<ulong> x = Fold(x0, fold128) ^ x1;
+        x = Fold(x, fold128) ^ x2;
+        x = Fold(x, fold128) ^ x3;
+        uint crc = Step(Step(0, x.GetElement(0)), x.GetElement(1));
+        crc = Shift(shift, crc) ^ crc0;
+        crc = Shift(shift, crc) ^ crc1;
+        return Shift(shift, crc) ^ crc2;
     }
 
     private static readonly Vector256<ulong> s_fold1024x2 = Vector256.Create(
