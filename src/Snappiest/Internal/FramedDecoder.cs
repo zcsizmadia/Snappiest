@@ -1,7 +1,7 @@
 using System.Buffers;
 using System.Buffers.Binary;
 
-namespace Snappiest.Framing;
+namespace Snappiest.Internal;
 
 /// <summary>Decodes framed data from an input buffer that the caller fills.</summary>
 /// <remarks>

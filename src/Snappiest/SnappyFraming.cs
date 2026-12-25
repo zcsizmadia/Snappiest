@@ -1,4 +1,4 @@
-namespace Snappiest.Framing;
+namespace Snappiest;
 
 /// <summary>A framing of Snappy blocks that differs from the official Snappy framing format.</summary>
 public enum SnappyFraming

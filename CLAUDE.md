@@ -21,7 +21,8 @@ High-performance Snappy (raw block + framing format) for .NET 10+, using SIMD an
 
 - `src/Snappiest/` library. Hot paths are in `Internal/BlockDecompressor.cs` (port of Google's
   `DecompressBranchless`), `Internal/BlockCompressor.cs` (`CompressFragment`), `Internal/SimdCopy.cs`, `Internal/Crc32C.cs`.
-- `src/Snappiest.Framing/` separate package: snappy-java (Kafka) and Hadoop framing, on Snappiest's public API only.
+  `FramedSnappyStream` (`Internal/Framed*.cs`) is the snappy-java (Kafka) and Hadoop framing; everything ships in one
+  package.
 - `tests/Snappiest.Tests/` TUnit tests, including interop with the real Snappier package and guard-page tests.
 - `benchmarks/Snappiest.Benchmarks/` BenchmarkDotNet, Snappier as the baseline.
 - `testdata/` shared corpus (see its README for provenance). Its CRLF and no-final-newline files are intentional

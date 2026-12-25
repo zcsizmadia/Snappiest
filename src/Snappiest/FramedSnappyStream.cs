@@ -1,7 +1,8 @@
 using System.IO.Compression;
 using System.Runtime.InteropServices;
+using Snappiest.Internal;
 
-namespace Snappiest.Framing;
+namespace Snappiest;
 
 /// <summary>
 /// Reads and writes Snappy data in the framings of snappy-java (Kafka) and Hadoop. For the official Snappy framing
