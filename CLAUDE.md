@@ -157,6 +157,17 @@ Compressor (`BlockCompressor`, same algorithm and output size as Snappier):
   not possible; it always tiers with "Synthesized PGO". The select is mask arithmetic, which helps text and
   distinct messages 7-15% but costs 2-4% on one repeated 16-64 KB html block (the predictor learns the branch).
 
+- `Smaller` (level 2): 2^15 instead of 2^14 entries per table: corpus 0.4% smaller (alice29 1.5%), up to 6% slower, 64 KB
+  more memory per thread. The step grows with the distance since the last match (`SkipBits` = 7, like s2): jpeg 4.2x and
+  pdf 2x faster than google/snappy's rule for 0.02% more output, 1-3% slower on compressible files; 6 and 8 were worse
+  overall.
+- Software prefetching (Zen 3, 96 MB of distinct blocks): 256-1024 bytes ahead of the decoder's input 0-15% slower, ahead
+  of the compressor's matches 1-2% slower. The hardware prefetchers already handle sequential input.
+- Compressing to an `IBufferWriter` through a pooled buffer when its current span is too short, to not request the worst
+  case (76 KB per 64 KB): a growing `ArrayBufferWriter` 31% faster at 120 KB json and half the memory, but jpeg to a
+  `PipeWriter` 38-93% slower (0.58x Snappier) because of the extra copy, and json to a pipe 2% slower.
+- Decoding a multi-segment sequence without copying it together first: the copy is only 3-5% of the time (4 KB - 1 MB json).
+
 Compressor notes: the hot path is the match-to-match chain (hash -> table load -> candidate load -> compare,
 ~30 cycles per match on html). The table keeps indices and candidates are addressed as `[baseIp + index]` (one add
 less on the chain), and the ref/inlining rule above applies here too (a `ref data` to the non-inlined tail helper

@@ -6,13 +6,15 @@ namespace Snappiest.Internal;
 
 /// <summary>
 /// Slower fragment compression with a better ratio: a port of <c>CompressFragmentDoubleHash</c> (level 2) from
-/// google/snappy. One table finds matches of 8 bytes, the other of 4. The output is ordinary Snappy.
+/// google/snappy, except for faster skipping. One table finds matches of 8 bytes, the other of 4. The output is
+/// ordinary Snappy.
 /// </summary>
 internal static unsafe class BlockCompressorLevel2
 {
     private const int MinHashTableBits = 8;
     private const int MaxHashTableBits = 14; // per table
     private const int InputMarginBytes = 15;
+    private const int SkipBits = 7;
 
     // Both tables back to back, pinned so the pointer stays valid without a fixed statement
     [ThreadStatic]
@@ -77,13 +79,18 @@ internal static unsafe class BlockCompressorLevel2
                 // Bytes in [nextEmit, ip) will be emitted as a literal
                 byte* nextEmit = ip++;
                 ulong data = Load64(ip);
-                uint skip = 512;
+
+                // Heuristic match skipping: the step grows by 1/128 of the distance covered without a match. Incompressible
+                // data is skipped much faster than with google/snappy's rule (one more byte per 512 probes).
+                uint skip = 1 << SkipBits;
                 byte* candidate;
                 nuint length;
 
                 while (true)
                 {
-                    byte* nextIp = ip + (skip++ >> 9);
+                    uint step = skip >> SkipBits;
+                    skip += step;
+                    byte* nextIp = ip + step;
                     if (nextIp > ipLimit)
                     {
                         ip = nextEmit;

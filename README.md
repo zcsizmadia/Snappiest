@@ -127,8 +127,8 @@ decompressor.CopyTo(destination);
 
 ### Smaller output (opt-in)
 
-`SnappyCompressionLevel.Smaller` searches for longer matches, like level 2 of google/snappy. The output is
-ordinary Snappy data that any reader accepts.
+`SnappyCompressionLevel.Smaller` searches for longer matches, like level 2 of google/snappy, but
+skips incompressible data faster. The output is ordinary Snappy data that any reader accepts.
 
 ```csharp
 var options = new SnappyCompressionOptions { Level = SnappyCompressionLevel.Smaller };
@@ -144,15 +144,15 @@ Compared with the default level (.NET 10, EPYC 7543):
 
 | File | Compressed size | Compression time | Decompression time |
 | --- | ---: | ---: | ---: |
-| `kppkn.gtb` | -17.2% | 1.59x | 0.75x |
-| `alice29.txt` | -9.6% | 1.69x | 0.89x |
-| `html` | -7.0% | 1.67x | 0.90x |
-| `urls.10K` | -5.1% | 1.47x | 0.94x |
+| `kppkn.gtb` | -17.2% | 1.54x | 0.74x |
+| `alice29.txt` | -9.6% | 1.68x | 0.89x |
+| `html` | -7.0% | 1.62x | 0.90x |
+| `urls.10K` | -5.1% | 1.46x | 0.95x |
 | `json_api.json` | -3.6% | 1.63x | 0.96x |
-| `fireworks.jpeg` | 0% | 8.0x | 0.99x |
+| `fireworks.jpeg` | 0% | 1.84x | 0.99x |
 
-It suits data that is written once and read often. Don't use it for data that is already compressed: it finds nothing
-and gives up much later than the default level. The default level and all Snappier-compatible members are unchanged.
+It suits data that is written once and read often. It gains nothing on data that is already
+compressed. The default level and all Snappier-compatible members are unchanged.
 
 ### Parallel compression and decompression (opt-in)
 
