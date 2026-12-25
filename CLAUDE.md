@@ -159,6 +159,11 @@ warm up for many seconds (BenchmarkDotNet's warmup hides it).
 CRC: 128-bit PCLMULQDQ folding is 1.8x slower than the CRC32 instruction on Zen 3; computing the CRC during decode
 gives no cache benefit (the output is L2-resident anyway).
 
+AVX-512 CRC (64 KB, combined 256-bit loop / 256-bit folding / 512-bit folding): Xeon 6975P-C 1370/1067/692 ns, Xeon
+8573C 1760/1380/945, EPYC 9V74 (Zen 4) 1550/2252/1125, EPYC 9V45 (Zen 5) 1042/1909/952. GitHub's `ubuntu-*` x64
+runners often have AVX-512 (6 of 8 probed; the Windows ones did not), so it can be measured and tested there. On
+Intel the combined 256-bit loop is slower than 256-bit folding alone.
+
 arm64 CRC (64 KB, CRC32 instruction / 4-lane folding / 8-lane folding / both kinds in one loop): Neoverse N2
 2591/2442/2426/1577 ns, Neoverse V3 2166/2570/2577/not measured, Apple M1 3509-4615/3196-3779/1754-2857/1947. Neoverse
 does about 8 bytes per cycle with either kind, so more folding lanes don't help there and folding alone is slower on V3;

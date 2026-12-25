@@ -10,6 +10,9 @@ namespace Snappiest.Internal;
 /// CRC-32C (Castagnoli), as required by the Snappy framing format.
 /// </summary>
 /// <remarks>
+/// On x64 CPUs with 512-bit carry-less multiply (AVX-512 VPCLMULQDQ) the data is folded with 512-bit CLMULs. Measured
+/// against the 256-bit paths below: 64KB 2.0x as fast on Granite Rapids, 1.9x on Emerald Rapids, 1.4x on Zen 4, 1.1x on
+/// Zen 5; 4KB 1.8-2.0x on all four.
 /// On x64 CPUs with 256-bit carry-less multiply (VPCLMULQDQ) the data is folded with 256-bit CLMULs; inputs of
 /// 16000+ bytes also run three CRC32 instruction lanes in the same loop (different execution units, measured 30% faster
 /// than folding alone on Zen 3). Folding alone was measured 10-23% faster than the CRC32 instruction on Zen 3.
