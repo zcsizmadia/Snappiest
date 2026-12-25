@@ -29,8 +29,8 @@ exists because the speed comes from changes that don't fit Snappier's constraint
   multiply folding with the CRC32 instruction. Bringing this to Snappier would mean replacing most of its core in a
   series of large pull requests, while keeping a second code path for older runtimes.
 - **Measured against the JIT, not assumed.** Every change is benchmarked against Snappier and checked in the
-  generated machine code, and the dead ends are recorded so they aren't retried. The result: decompression 1.1-2.7x
-  and compression 1.04-1.5x faster than Snappier on whole files, and 1.3-1.7x / 1.14-1.23x on 256 different 1-64 KB
+  generated machine code, and the dead ends are recorded so they aren't retried. The result: decompression 1.04-2.8x
+  and compression 1.03-1.5x faster than Snappier on whole files, and 1.3-1.4x / 1.16-1.2x on 256 different 1-64 KB
   messages (see [Benchmarks](#benchmarks)).
 - **Opt-in parallelism.** `SnappyParallelOptions` compresses and decompresses large inputs on several threads with
   output identical to single-threaded.
@@ -204,19 +204,20 @@ the same machine code for the decoder, so a separate `net11.0` build would add n
 ## Benchmarks
 
 AMD EPYC 7543 (Zen 3, AVX2), Ubuntu 22.04, BenchmarkDotNet 0.16 (medium job, in-process, one benchmark process per
-physical core). Snappier 1.3.1 is the baseline; speedup is Snappier time / Snappiest time.
-Small-message results are the best of two runs for each library.
+physical core). Snappier 1.3.3 is the baseline; speedup is Snappier time / Snappiest time.
+Every result is the best of two runs for each library.
 
-On the AMD EPYC host, Snappiest is at least as fast as Snappier in 119 of the 120 comparisons below (182 of 184 in the
-[full results](docs/benchmarks/README.md)). The exceptions are one html block processed over and over: compressing
-64 KB on .NET 10 (0.98x) and decompressing 16 KB on .NET 8 (0.99x); see the next paragraph.
+On the AMD EPYC host, Snappiest is at least as fast as Snappier in 126 of the 128 comparisons below (189 of 192 in the
+[full results](docs/benchmarks/README.md)). The exceptions are all one html block decompressed over and over on .NET 11:
+4 KB (0.99x), 16 KB (0.97x) and 64 KB (0.98x); see the next paragraph.
 
 **Repeated block vs. different messages.** Most benchmarks here, like Snappier's and google/snappy's, decode one block
 millions of times. The CPU's branch predictor then learns that block's whole tag sequence, which makes a branchy
 decoder like Snappier's nearly mispredict-free (measured with `perf`: ~2 mispredictions per 1500 tags) and hides the
 advantage of Snappiest's branchless decoder. With 256 different messages per size, as in real traffic, Snappiest
-decompresses 1.3-1.7x and compresses 1.14-1.23x faster than Snappier at every size from 1 KB to 64 KB, on both
-runtimes.
+decompresses 1.27-1.44x and compresses 1.16-1.21x faster than Snappier at every size from 1 KB to 64 KB, on both
+runtimes, and the gain is larger for smaller messages. All sizes run in one process, the smallest first, so the JIT
+has not optimized for one size only.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/speedup-dark.svg">
@@ -225,7 +226,7 @@ runtimes.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/messages-dark.svg">
-  <img alt="Line chart: Snappiest speedup over Snappier for 256 different messages per size, 1 KB to 64 KB, on .NET 10" src="docs/benchmarks/messages-light.svg">
+  <img alt="Line chart: Snappiest speedup over Snappier for 256 different messages per size, 64 B to 64 KB, on .NET 10" src="docs/benchmarks/messages-light.svg">
 </picture>
 
 <picture>
@@ -238,133 +239,136 @@ runtimes.
   <img alt="Line chart: opt-in parallel speedup over Snappier by thread count for a 16 MB JSON input on .NET 10" src="docs/benchmarks/parallel-light.svg">
 </picture>
 
-Charts are .NET 10; the tables also have .NET 8 results, measured with 0.9.0, the last version to
-support it. .NET 11 results are not measured yet.
+Charts are .NET 10; the tables also have .NET 11 results, where both libraries run on the .NET 11 runtime.
 
 #### Raw blocks (`Snappy.Compress` / `Snappy.Decompress`, whole file)
 
 **Compress**
 
-| Input | Snappier (net8.0) | Snappiest (net8.0) | Speedup | Snappier (net10.0) | Snappiest (net10.0) | Speedup |
+| Input | Snappier (net10.0) | Snappiest (net10.0) | Speedup | Snappier (net11.0) | Snappiest (net11.0) | Speedup |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| alice29.txt | 353 µs | 292 µs | **1.21x** | 332 µs | 267 µs | **1.24x** |
-| asyoulik.txt | 316 µs | 267 µs | **1.19x** | 292 µs | 226 µs | **1.29x** |
-| events.ndjson | 836 µs | 701 µs | **1.19x** | 780 µs | 684 µs | **1.14x** |
-| fireworks.jpeg | 4.2 µs | 4.0 µs | **1.05x** | 4.2 µs | 4.0 µs | **1.06x** |
-| geo.protodata | 42.9 µs | 36.9 µs | **1.16x** | 41.2 µs | 36.9 µs | **1.12x** |
-| html | 45.5 µs | 43.1 µs | **1.06x** | 43.4 µs | 41.7 µs | **1.04x** |
-| html_x_4 | 310 µs | 224 µs | **1.38x** | 290 µs | 197 µs | **1.47x** |
-| json_api.json | 844 µs | 695 µs | **1.21x** | 785 µs | 684 µs | **1.15x** |
-| json_indented.json | 467 µs | 388 µs | **1.20x** | 444 µs | 376 µs | **1.18x** |
-| kppkn.gtb | 280 µs | 229 µs | **1.22x** | 263 µs | 218 µs | **1.21x** |
-| lcet10.txt | 994 µs | 838 µs | **1.19x** | 953 µs | 825 µs | **1.16x** |
-| paper-100k.pdf | 7.4 µs | 7.0 µs | **1.05x** | 7.3 µs | 6.9 µs | **1.05x** |
-| plrabn12.txt | 1.32 ms | 1.17 ms | **1.13x** | 1.28 ms | 1.12 ms | **1.14x** |
-| urls.10K | 1.13 ms | 942 µs | **1.20x** | 1.10 ms | 935 µs | **1.18x** |
+| alice29.txt | 333 µs | 265 µs | **1.25x** | 333 µs | 262 µs | **1.27x** |
+| asyoulik.txt | 289 µs | 229 µs | **1.26x** | 294 µs | 215 µs | **1.37x** |
+| events.ndjson | 790 µs | 678 µs | **1.17x** | 775 µs | 679 µs | **1.14x** |
+| fireworks.jpeg | 5.0 µs | 4.0 µs | **1.24x** | 4.6 µs | 4.0 µs | **1.14x** |
+| geo.protodata | 41.8 µs | 36.8 µs | **1.14x** | 41.3 µs | 37.1 µs | **1.11x** |
+| html | 43.6 µs | 41.9 µs | **1.04x** | 43.6 µs | 42.3 µs | **1.03x** |
+| html_x_4 | 279 µs | 180 µs | **1.55x** | 277 µs | 190 µs | **1.46x** |
+| json_api.json | 786 µs | 683 µs | **1.15x** | 779 µs | 680 µs | **1.14x** |
+| json_indented.json | 444 µs | 379 µs | **1.17x** | 440 µs | 374 µs | **1.18x** |
+| kppkn.gtb | 263 µs | 217 µs | **1.21x** | 262 µs | 219 µs | **1.20x** |
+| lcet10.txt | 953 µs | 801 µs | **1.19x** | 950 µs | 815 µs | **1.17x** |
+| paper-100k.pdf | 7.5 µs | 6.9 µs | **1.09x** | 7.3 µs | 6.8 µs | **1.07x** |
+| plrabn12.txt | 1.27 ms | 1.12 ms | **1.13x** | 1.28 ms | 1.14 ms | **1.13x** |
+| urls.10K | 1.09 ms | 926 µs | **1.17x** | 1.09 ms | 941 µs | **1.16x** |
 
 **Decompress**
 
-| Input | Snappier (net8.0) | Snappiest (net8.0) | Speedup | Snappier (net10.0) | Snappiest (net10.0) | Speedup |
+| Input | Snappier (net10.0) | Snappiest (net10.0) | Speedup | Snappier (net11.0) | Snappiest (net11.0) | Speedup |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| alice29.txt | 117 µs | 87.1 µs | **1.34x** | 113 µs | 89.9 µs | **1.26x** |
-| asyoulik.txt | 105 µs | 78.3 µs | **1.34x** | 102 µs | 81.0 µs | **1.26x** |
-| events.ndjson | 356 µs | 221 µs | **1.61x** | 345 µs | 219 µs | **1.57x** |
-| fireworks.jpeg | 7.1 µs | 2.6 µs | **2.74x** | 6.3 µs | 2.5 µs | **2.56x** |
-| geo.protodata | 22.5 µs | 18.1 µs | **1.25x** | 21.6 µs | 18.2 µs | **1.19x** |
-| html | 22.5 µs | 20.9 µs | **1.07x** | 23.4 µs | 20.9 µs | **1.12x** |
-| html_x_4 | 126 µs | 85.5 µs | **1.47x** | 128 µs | 84.6 µs | **1.52x** |
-| json_api.json | 570 µs | 223 µs | **2.55x** | 557 µs | 219 µs | **2.54x** |
-| json_indented.json | 220 µs | 127 µs | **1.73x** | 222 µs | 128 µs | **1.74x** |
-| kppkn.gtb | 110 µs | 91.4 µs | **1.21x** | 113 µs | 92.5 µs | **1.22x** |
-| lcet10.txt | 324 µs | 229 µs | **1.42x** | 312 µs | 238 µs | **1.31x** |
-| paper-100k.pdf | 7.4 µs | 3.7 µs | **1.99x** | 7.1 µs | 3.8 µs | **1.90x** |
-| plrabn12.txt | 468 µs | 316 µs | **1.48x** | 441 µs | 329 µs | **1.34x** |
-| urls.10K | 400 µs | 230 µs | **1.74x** | 388 µs | 229 µs | **1.69x** |
+| alice29.txt | 117 µs | 89.9 µs | **1.31x** | 119 µs | 86.2 µs | **1.38x** |
+| asyoulik.txt | 111 µs | 78.8 µs | **1.41x** | 108 µs | 77.4 µs | **1.39x** |
+| events.ndjson | 363 µs | 218 µs | **1.66x** | 435 µs | 218 µs | **1.99x** |
+| fireworks.jpeg | 6.9 µs | 2.5 µs | **2.82x** | 6.9 µs | 2.6 µs | **2.62x** |
+| geo.protodata | 20.9 µs | 19.0 µs | **1.10x** | 20.2 µs | 18.0 µs | **1.12x** |
+| html | 23.2 µs | 20.8 µs | **1.11x** | 21.8 µs | 20.9 µs | **1.04x** |
+| html_x_4 | 133 µs | 84.4 µs | **1.57x** | 123 µs | 86.0 µs | **1.43x** |
+| json_api.json | 615 µs | 219 µs | **2.80x** | 410 µs | 220 µs | **1.86x** |
+| json_indented.json | 227 µs | 128 µs | **1.78x** | 217 µs | 128 µs | **1.69x** |
+| kppkn.gtb | 112 µs | 92.8 µs | **1.20x** | 104 µs | 92.5 µs | **1.13x** |
+| lcet10.txt | 327 µs | 231 µs | **1.42x** | 327 µs | 231 µs | **1.41x** |
+| paper-100k.pdf | 7.4 µs | 4.0 µs | **1.87x** | 7.0 µs | 3.7 µs | **1.88x** |
+| plrabn12.txt | 469 µs | 327 µs | **1.43x** | 447 µs | 328 µs | **1.36x** |
+| urls.10K | 399 µs | 229 µs | **1.75x** | 389 µs | 227 µs | **1.72x** |
 
 #### Whole corpus in one operation (all files)
 
 **Compress**
 
-| Input | Snappier (net8.0) | Snappiest (net8.0) | Speedup | Snappier (net10.0) | Snappiest (net10.0) | Speedup |
+| Input | Snappier (net10.0) | Snappiest (net10.0) | Speedup | Snappier (net11.0) | Snappiest (net11.0) | Speedup |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| all files | 7.62 ms | 6.52 ms | **1.17x** | 7.36 ms | 6.39 ms | **1.15x** |
+| all files | 7.24 ms | 6.40 ms | **1.13x** | 7.27 ms | 6.40 ms | **1.14x** |
 
 **Decompress**
 
-| Input | Snappier (net8.0) | Snappiest (net8.0) | Speedup | Snappier (net10.0) | Snappiest (net10.0) | Speedup |
+| Input | Snappier (net10.0) | Snappiest (net10.0) | Speedup | Snappier (net11.0) | Snappiest (net11.0) | Speedup |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| all files | 3.02 ms | 1.79 ms | **1.69x** | 2.90 ms | 1.78 ms | **1.63x** |
+| all files | 2.76 ms | 1.77 ms | **1.56x** | 2.75 ms | 1.75 ms | **1.57x** |
 
 #### 256 different messages of each size, round-robin (time per message)
 
 **Compress**
 
-| Input | Snappier (net8.0) | Snappiest (net8.0) | Speedup | Snappier (net10.0) | Snappiest (net10.0) | Speedup |
+| Input | Snappier (net10.0) | Snappiest (net10.0) | Speedup | Snappier (net11.0) | Snappiest (net11.0) | Speedup |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1024 B | 1.4 µs | 1.2 µs | **1.19x** | 1.4 µs | 1.1 µs | **1.23x** |
-| 4096 B | 6.3 µs | 5.5 µs | **1.16x** | 6.2 µs | 5.4 µs | **1.15x** |
-| 16384 B | 27.8 µs | 23.2 µs | **1.20x** | 26.9 µs | 23.2 µs | **1.16x** |
-| 65536 B | 109 µs | 93.2 µs | **1.17x** | 106 µs | 92.8 µs | **1.14x** |
+| 64 B | 95 ns | 62 ns | **1.52x** | 98 ns | 59 ns | **1.65x** |
+| 256 B | 276 ns | 212 ns | **1.30x** | 284 ns | 210 ns | **1.35x** |
+| 1024 B | 1.4 µs | 1.2 µs | **1.19x** | 1.4 µs | 1.2 µs | **1.21x** |
+| 4096 B | 6.3 µs | 5.5 µs | **1.16x** | 6.4 µs | 5.4 µs | **1.17x** |
+| 16384 B | 27.7 µs | 23.4 µs | **1.18x** | 27.7 µs | 23.4 µs | **1.19x** |
+| 65536 B | 108 µs | 93.4 µs | **1.16x** | 108 µs | 93.5 µs | **1.16x** |
 
 **Decompress**
 
-| Input | Snappier (net8.0) | Snappiest (net8.0) | Speedup | Snappier (net10.0) | Snappiest (net10.0) | Speedup |
+| Input | Snappier (net10.0) | Snappiest (net10.0) | Speedup | Snappier (net11.0) | Snappiest (net11.0) | Speedup |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1024 B | 518 ns | 356 ns | **1.46x** | 461 ns | 343 ns | **1.34x** |
-| 4096 B | 2.5 µs | 1.5 µs | **1.61x** | 2.3 µs | 1.5 µs | **1.49x** |
-| 16384 B | 10.7 µs | 6.3 µs | **1.70x** | 9.6 µs | 6.3 µs | **1.53x** |
-| 65536 B | 41.7 µs | 25.7 µs | **1.63x** | 37.8 µs | 25.6 µs | **1.48x** |
+| 64 B | 60 ns | 18 ns | **3.28x** | 59 ns | 18 ns | **3.27x** |
+| 256 B | 115 ns | 78 ns | **1.48x** | 110 ns | 78 ns | **1.41x** |
+| 1024 B | 496 ns | 363 ns | **1.37x** | 477 ns | 367 ns | **1.30x** |
+| 4096 B | 2.3 µs | 1.6 µs | **1.44x** | 2.2 µs | 1.7 µs | **1.33x** |
+| 16384 B | 9.9 µs | 6.9 µs | **1.44x** | 9.1 µs | 6.9 µs | **1.32x** |
+| 65536 B | 38.2 µs | 27.4 µs | **1.39x** | 35.3 µs | 27.9 µs | **1.27x** |
 
 #### Small messages (`Snappy`, first N bytes of the file)
 
 **Compress**
 
-| Input | Snappier (net8.0) | Snappiest (net8.0) | Speedup | Snappier (net10.0) | Snappiest (net10.0) | Speedup |
+| Input | Snappier (net10.0) | Snappiest (net10.0) | Speedup | Snappier (net11.0) | Snappiest (net11.0) | Speedup |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| html 64 B | 112 ns | 62 ns | **1.82x** | 89 ns | 56 ns | **1.60x** |
-| html 1024 B | 910 ns | 736 ns | **1.24x** | 855 ns | 732 ns | **1.17x** |
-| html 4096 B | 3.4 µs | 3.0 µs | **1.12x** | 3.2 µs | 3.0 µs | **1.06x** |
-| html 65536 B | 33.6 µs | 32.0 µs | **1.05x** | 31.8 µs | 32.4 µs | **0.98x** |
+| html 64 B | 92 ns | 57 ns | **1.62x** | 85 ns | 56 ns | **1.52x** |
+| html 1024 B | 863 ns | 723 ns | **1.19x** | 850 ns | 715 ns | **1.19x** |
+| html 4096 B | 3.2 µs | 3.0 µs | **1.07x** | 3.2 µs | 2.9 µs | **1.09x** |
+| html 65536 B | 32.0 µs | 31.7 µs | **1.01x** | 32.0 µs | 31.1 µs | **1.03x** |
 
 **Decompress**
 
-| Input | Snappier (net8.0) | Snappiest (net8.0) | Speedup | Snappier (net10.0) | Snappiest (net10.0) | Speedup |
+| Input | Snappier (net10.0) | Snappiest (net10.0) | Speedup | Snappier (net11.0) | Snappiest (net11.0) | Speedup |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| html 64 B | 80 ns | 41 ns | **1.95x** | 77 ns | 39 ns | **2.00x** |
-| html 1024 B | 309 ns | 270 ns | **1.14x** | 290 ns | 264 ns | **1.10x** |
-| html 4096 B | 1.4 µs | 1.4 µs | **1.00x** | 1.4 µs | 1.3 µs | **1.02x** |
-| html 65536 B | 16.2 µs | 15.8 µs | **1.03x** | 16.2 µs | 15.5 µs | **1.05x** |
+| html 64 B | 81 ns | 37 ns | **2.19x** | 62 ns | 37 ns | **1.67x** |
+| html 1024 B | 310 ns | 264 ns | **1.17x** | 292 ns | 261 ns | **1.12x** |
+| html 4096 B | 1.4 µs | 1.4 µs | **1.01x** | 1.3 µs | 1.3 µs | **0.99x** |
+| html 65536 B | 15.6 µs | 15.5 µs | **1.01x** | 15.1 µs | 15.4 µs | **0.98x** |
 
 **RoundTripArray**
 
-| Input | Snappier (net8.0) | Snappiest (net8.0) | Speedup | Snappier (net10.0) | Snappiest (net10.0) | Speedup |
+| Input | Snappier (net10.0) | Snappiest (net10.0) | Speedup | Snappier (net11.0) | Snappiest (net11.0) | Speedup |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| html 64 B | 254 ns | 156 ns | **1.62x** | 220 ns | 148 ns | **1.49x** |
-| html 1024 B | 1.4 µs | 1.2 µs | **1.21x** | 1.3 µs | 1.2 µs | **1.15x** |
-| html 4096 B | 5.4 µs | 5.0 µs | **1.08x** | 5.1 µs | 5.0 µs | **1.03x** |
-| html 65536 B | 56.3 µs | 50.5 µs | **1.11x** | 55.0 µs | 50.7 µs | **1.09x** |
+| html 64 B | 234 ns | 141 ns | **1.66x** | 192 ns | 133 ns | **1.45x** |
+| html 1024 B | 1.4 µs | 1.2 µs | **1.18x** | 1.3 µs | 1.1 µs | **1.15x** |
+| html 4096 B | 5.2 µs | 4.9 µs | **1.05x** | 5.1 µs | 4.8 µs | **1.06x** |
+| html 65536 B | 53.7 µs | 49.8 µs | **1.08x** | 52.9 µs | 49.1 µs | **1.08x** |
 
 #### Streams (`SnappyStream`, whole file)
 
 **Compress**
 
-| Input | Snappier (net8.0) | Snappiest (net8.0) | Speedup | Snappier (net10.0) | Snappiest (net10.0) | Speedup |
+| Input | Snappier (net10.0) | Snappiest (net10.0) | Speedup | Snappier (net11.0) | Snappiest (net11.0) | Speedup |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| alice29.txt | 384 µs | 302 µs | **1.27x** | 357 µs | 275 µs | **1.30x** |
-| fireworks.jpeg | 23.6 µs | 14.2 µs | **1.66x** | 24.0 µs | 13.2 µs | **1.81x** |
-| html_x_4 | 371 µs | 262 µs | **1.41x** | 342 µs | 198 µs | **1.73x** |
-| json_api.json | 981 µs | 762 µs | **1.29x** | 913 µs | 725 µs | **1.26x** |
-| urls.10K | 1.28 ms | 986 µs | **1.30x** | 1.18 ms | 961 µs | **1.23x** |
+| alice29.txt | 351 µs | 274 µs | **1.28x** | 355 µs | 269 µs | **1.32x** |
+| fireworks.jpeg | 23.7 µs | 12.6 µs | **1.88x** | 24.7 µs | 12.6 µs | **1.96x** |
+| html_x_4 | 340 µs | 196 µs | **1.73x** | 336 µs | 203 µs | **1.65x** |
+| json_api.json | 909 µs | 716 µs | **1.27x** | 917 µs | 714 µs | **1.28x** |
+| urls.10K | 1.18 ms | 961 µs | **1.23x** | 1.18 ms | 966 µs | **1.22x** |
 
 **Decompress**
 
-| Input | Snappier (net8.0) | Snappiest (net8.0) | Speedup | Snappier (net10.0) | Snappiest (net10.0) | Speedup |
+| Input | Snappier (net10.0) | Snappiest (net10.0) | Speedup | Snappier (net11.0) | Snappiest (net11.0) | Speedup |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| alice29.txt | 142 µs | 94.9 µs | **1.50x** | 140 µs | 93.8 µs | **1.49x** |
-| fireworks.jpeg | 18.9 µs | 10.3 µs | **1.84x** | 18.8 µs | 8.0 µs | **2.34x** |
-| html_x_4 | 191 µs | 103 µs | **1.85x** | 184 µs | 97.0 µs | **1.89x** |
-| json_api.json | 461 µs | 276 µs | **1.67x** | 457 µs | 254 µs | **1.80x** |
-| urls.10K | 491 µs | 265 µs | **1.85x** | 477 µs | 257 µs | **1.86x** |
+| alice29.txt | 134 µs | 93.5 µs | **1.43x** | 132 µs | 92.9 µs | **1.42x** |
+| fireworks.jpeg | 19.2 µs | 8.5 µs | **2.27x** | 19.2 µs | 8.2 µs | **2.34x** |
+| html_x_4 | 174 µs | 97.4 µs | **1.79x** | 171 µs | 97.1 µs | **1.76x** |
+| json_api.json | 433 µs | 250 µs | **1.73x** | 428 µs | 253 µs | **1.69x** |
+| urls.10K | 455 µs | 251 µs | **1.81x** | 441 µs | 251 µs | **1.76x** |
 
 **Second CPU.** The same comparison on an Intel Core i7-12800H (Windows 11, one process per file pinned to a P-core,
 `scripts/bench-local.ps1`) gives the same picture: Snappiest is faster on every file, compression by 1.0-1.7x and

@@ -161,40 +161,52 @@ real traffic. Results on x64: [README.md](README.md).
 
 ## Parallel compression and decompression (opt-in, 16 MB inputs)
 
-Neoverse V3, 4 cores, not pinned, same library code as above. The corpus files are repeated up to 16 MB. With 4
-threads every core of the runner is busy, so other activity on the machine shows up in that column.
+4 cores, not pinned, same library code as above. The corpus files are repeated up to 16 MB. With 4 threads every core of
+the runner is busy, so other activity on the machine shows up in that column.
 
-**Block compression**
+**Block compression** (ms)
 
-| Input | Snappier | Snappiest, 1 thread | 2 threads | 4 threads | 4 threads vs Snappier |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| html_x_4 | 10.21 ms | 8.54 ms | 4.28 ms | 2.19 ms | **4.67x** |
-| json_api.json | 10.66 ms | 9.73 ms | 4.92 ms | 2.75 ms | **3.88x** |
-| urls.10K | 23.36 ms | 21.19 ms | 10.61 ms | 5.70 ms | **4.10x** |
+| CPU | Input | Snappier | Snappiest, 1 thread | 2 threads | 4 threads | 4 threads vs Snappier |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Neoverse N2 | html_x_4 | 13.23 | 11.11 | 5.65 | 2.90 | **4.56x** |
+| Neoverse N2 | json_api.json | 12.28 | 10.89 | 5.66 | 2.93 | **4.19x** |
+| Neoverse N2 | urls.10K | 24.14 | 21.49 | 11.03 | 5.77 | **4.18x** |
+| Neoverse V3 | html_x_4 | 10.21 | 8.54 | 4.28 | 2.19 | **4.67x** |
+| Neoverse V3 | json_api.json | 10.66 | 9.73 | 4.92 | 2.75 | **3.88x** |
+| Neoverse V3 | urls.10K | 23.36 | 21.19 | 10.61 | 5.70 | **4.10x** |
 
-**Stream compression**
+**Stream compression** (ms)
 
-| Input | Snappier | Snappiest, 1 thread | 2 threads | 4 threads | 4 threads vs Snappier |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| html_x_4 | 11.04 ms | 9.36 ms | 4.92 ms | 2.96 ms | **3.73x** |
-| json_api.json | 11.52 ms | 10.50 ms | 5.44 ms | 2.94 ms | **3.92x** |
-| urls.10K | 24.46 ms | 21.89 ms | 11.24 ms | 6.70 ms | **3.65x** |
+| CPU | Input | Snappier | Snappiest, 1 thread | 2 threads | 4 threads | 4 threads vs Snappier |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Neoverse N2 | html_x_4 | 14.40 | 12.02 | 6.46 | 4.13 | **3.48x** |
+| Neoverse N2 | json_api.json | 13.51 | 12.19 | 6.43 | 3.52 | **3.83x** |
+| Neoverse N2 | urls.10K | 25.19 | 22.62 | 11.88 | 6.94 | **3.63x** |
+| Neoverse V3 | html_x_4 | 11.04 | 9.36 | 4.92 | 2.96 | **3.73x** |
+| Neoverse V3 | json_api.json | 11.52 | 10.50 | 5.44 | 2.94 | **3.92x** |
+| Neoverse V3 | urls.10K | 24.46 | 21.89 | 11.24 | 6.70 | **3.65x** |
 
-**Stream decompression**
+**Stream decompression** (ms)
 
-| Input | Snappier | Snappiest, 1 thread | 2 threads | 4 threads | 4 threads vs Snappier |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| html_x_4 | 4.56 ms | 3.10 ms | 2.18 ms | 1.42 ms | **3.22x** |
-| json_api.json | 4.79 ms | 3.46 ms | 2.19 ms | 1.56 ms | **3.07x** |
-| urls.10K | 8.99 ms | 6.22 ms | 3.78 ms | 2.60 ms | **3.46x** |
+| CPU | Input | Snappier | Snappiest, 1 thread | 2 threads | 4 threads | 4 threads vs Snappier |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Neoverse N2 | html_x_4 | 6.42 | 4.28 | 3.46 | 2.27 | **2.83x** |
+| Neoverse N2 | json_api.json | 6.13 | 4.24 | 2.76 | 1.69 | **3.64x** |
+| Neoverse N2 | urls.10K | 10.41 | 7.35 | 4.69 | 3.45 | **3.02x** |
+| Neoverse V3 | html_x_4 | 4.56 | 3.10 | 2.18 | 1.42 | **3.22x** |
+| Neoverse V3 | json_api.json | 4.79 | 3.46 | 2.19 | 1.56 | **3.07x** |
+| Neoverse V3 | urls.10K | 8.99 | 6.22 | 3.78 | 2.60 | **3.46x** |
 
-**Stream decompression, small reads**
+**Stream decompression, small reads** (ms)
 
-| Input | Snappier | Snappiest, 1 thread | 2 threads | 4 threads | 4 threads vs Snappier |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| html_x_4 | 4.56 ms | 3.06 ms | 2.37 ms | 1.53 ms | **2.98x** |
-| json_api.json | 4.80 ms | 3.45 ms | 2.40 ms | 1.56 ms | **3.08x** |
-| urls.10K | 9.00 ms | 6.47 ms | 3.99 ms | 2.87 ms | **3.13x** |
+| CPU | Input | Snappier | Snappiest, 1 thread | 2 threads | 4 threads | 4 threads vs Snappier |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Neoverse N2 | html_x_4 | 6.13 | 4.11 | 3.56 | 2.20 | **2.78x** |
+| Neoverse N2 | json_api.json | 5.93 | 4.12 | 3.01 | 1.93 | **3.08x** |
+| Neoverse N2 | urls.10K | 10.35 | 7.24 | 5.19 | 3.55 | **2.92x** |
+| Neoverse V3 | html_x_4 | 4.56 | 3.06 | 2.37 | 1.53 | **2.98x** |
+| Neoverse V3 | json_api.json | 4.80 | 3.45 | 2.40 | 1.56 | **3.08x** |
+| Neoverse V3 | urls.10K | 9.00 | 6.47 | 3.99 | 2.87 | **3.13x** |
 
 ## Checksum (CRC-32C)
 
