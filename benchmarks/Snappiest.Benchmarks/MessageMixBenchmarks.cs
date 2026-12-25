@@ -28,7 +28,7 @@ public class MessageMixBenchmarks
     private byte[] _compressBuffer = [];
     private byte[] _decompressBuffer = [];
 
-    [Params(1024, 4096, 16384, 65536)]
+    [Params(64, 256, 1024, 4096, 16384, 65536)]
     public int Size { get; set; }
 
     [GlobalSetup]

@@ -454,22 +454,54 @@ internal static unsafe class BlockDecompressor
         }
         else
         {
-            // Near the end of the output: no over-writing. Whole 16 byte blocks are safe when the source is at
-            // least 16 bytes back (each block reads only finished output); the rest goes byte by byte.
-            byte* src = op - offset;
-            byte* end = op + length;
-            byte* dst = op;
-            if (offset >= 16)
+            CopyExact(op, offset, length);
+        }
+    }
+
+    /// <summary>
+    /// Copies exactly <paramref name="length"/> bytes from <paramref name="offset"/> back, for the end of the output.
+    /// </summary>
+    /// <remarks>
+    /// Whole steps no wider than the offset read only finished output. The last step ends exactly at the end of the
+    /// copy and overlaps the step before it; its source ends at least one step before that, so it is finished too.
+    /// </remarks>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void CopyExact(byte* op, nuint offset, nuint length)
+    {
+        byte* end = op + length;
+        nuint step = Math.Min(offset, length);
+        if (step >= 16)
+        {
+            for (; end - op > 16; op += 16)
             {
-                for (; end - dst >= 16; dst += 16, src += 16)
-                {
-                    SimdCopy.Copy16(src, dst);
-                }
+                SimdCopy.Copy16(op - offset, op);
             }
 
-            for (; dst < end; dst++, src++)
+            SimdCopy.Copy16(end - 16 - offset, end - 16);
+        }
+        else if (step >= 8)
+        {
+            for (; end - op > 8; op += 8)
             {
-                *dst = *src;
+                Unsafe.WriteUnaligned(op, Unsafe.ReadUnaligned<ulong>(op - offset));
+            }
+
+            Unsafe.WriteUnaligned(end - 8, Unsafe.ReadUnaligned<ulong>(end - 8 - offset));
+        }
+        else if (step >= 4)
+        {
+            for (; end - op > 4; op += 4)
+            {
+                Unsafe.WriteUnaligned(op, Unsafe.ReadUnaligned<uint>(op - offset));
+            }
+
+            Unsafe.WriteUnaligned(end - 4, Unsafe.ReadUnaligned<uint>(end - 4 - offset));
+        }
+        else
+        {
+            for (; op < end; op++)
+            {
+                *op = *(op - offset);
             }
         }
     }
@@ -527,7 +559,16 @@ internal static unsafe class BlockDecompressor
                     return false;
                 }
 
-                Buffer.MemoryCopy(ip, op, length, length);
+                if (length <= 16 && ipEnd - ip >= 16 && opEnd - op >= 16)
+                {
+                    // Short literal with room to over-copy: no call
+                    SimdCopy.Copy16(ip, op);
+                }
+                else
+                {
+                    Buffer.MemoryCopy(ip, op, length, length);
+                }
+
                 ip += length;
                 op += length;
                 return true;
