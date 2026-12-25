@@ -21,7 +21,7 @@ namespace Snappiest;
 /// The constructors and members match <c>Snappier.SnappyStream</c>.
 /// </para>
 /// </remarks>
-public sealed class SnappyStream : Stream
+public sealed partial class SnappyStream : Stream
 {
     private Stream? _stream;
     private readonly CompressionMode _mode;
