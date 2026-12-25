@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs one benchmark class on the current Linux machine, for GitHub-hosted runners (.github/workflows/benchmark.yml).
-# Like bench-remote.sh: one in-process BenchmarkDotNet run per file, pinned to one core, but one after another.
+# Runs one benchmark class on the current Linux or macOS machine, for GitHub-hosted runners (.github/workflows/benchmark.yml).
+# Like bench-remote.sh: one in-process BenchmarkDotNet run per file, pinned to one core (Linux only), but one after another.
 # Prints a table that bench-table.mjs can read; logs go to bench-results/.
 #
 # Usage: scripts/bench-ci.sh <Block|Stream|SmallBlock|Messages|Crc> [BenchmarkDotNet job, default medium]
@@ -23,13 +23,16 @@ OUT="bench-results/$cls"
 mkdir -p "$OUT"
 
 dotnet build benchmarks/Snappiest.Benchmarks -c Release -v q -nologo >&2
-CORE=$(( $(nproc) - 1 )) # the last core: interrupts mostly go to the first
+PIN=()
+if command -v taskset > /dev/null; then # not on macOS
+  PIN=(taskset -c $(( $(nproc) - 1 ))) # the last core: interrupts mostly go to the first
+fi
 
 failed=0
 for f in "${FILES[@]}"; do
   file="${f#_}"
   echo "$(date +%T) $cls $file" >&2
-  BENCH_FILES="$file" BENCH_WARMUP="$file" taskset -c "$CORE" \
+  BENCH_FILES="$file" BENCH_WARMUP="$file" ${PIN[@]+"${PIN[@]}"} \
     dotnet benchmarks/Snappiest.Benchmarks/bin/Release/net10.0/Snappiest.Benchmarks.dll \
     --filter "Snappiest.Benchmarks.$cls.*" --inProcess --job "$JOB" --artifacts "$OUT/$f" --exporters github \
     > "$OUT/$f.log" 2>&1 || true
@@ -51,7 +54,7 @@ for md in "$OUT"/*/results/*-report-github.md; do
 done
 echo
 echo '```'
-lscpu | grep -E "^(Architecture|Vendor ID|Model name|CPU\(s\))" || true
-grep -m1 -E "^(flags|Features)" /proc/cpuinfo | grep -oE "\b(vpclmulqdq|avx512f|pmull|crc32|sve2|sve)\b" | sort -u | xargs echo "Features:" || true
+{ lscpu 2>/dev/null || sysctl machdep.cpu.brand_string hw.ncpu; } | grep -E "^(Architecture|Vendor ID|Model name|CPU\(s\)|machdep|hw)" || true
+[[ ! -e /proc/cpuinfo ]] || grep -m1 -E "^(flags|Features)" /proc/cpuinfo | grep -oE "\b(vpclmulqdq|avx512f|pmull|crc32|sve2|sve)\b" | sort -u | xargs echo "Features:" || true
 echo '```'
 exit $failed

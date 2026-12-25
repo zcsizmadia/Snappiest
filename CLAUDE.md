@@ -149,6 +149,11 @@ warm up for many seconds (BenchmarkDotNet's warmup hides it).
 CRC: 128-bit PCLMULQDQ folding is 1.8x slower than the CRC32 instruction on Zen 3; computing the CRC during decode
 gives no cache benefit (the output is L2-resident anyway).
 
+arm64 CRC (64 KB, CRC32 instruction / 4-lane folding / 8-lane folding / both kinds in one loop): Neoverse N2
+2591/2442/2426/1577 ns, Neoverse V3 2166/2570/2577/not measured, Apple M1 3509-4615/3196-3779/1754-2857/1947. Neoverse
+does about 8 bytes per cycle with either kind, so more folding lanes don't help there and folding alone is slower on V3;
+the combined loop (`UpdateHybrid128`) is what pays.
+
 Parallel paths (`ParallelWork`, `SlotPacker`, the stream pipelines; 16 MB json on a 16-core set, .NET 10):
 - Batches with a barrier and a serial copy/pack on the calling thread were the cost: block compression went from
   7.6/1.48 ms (2/16 threads) to 5.8/0.87 ms with one work loop over all fragments and workers packing fragments into

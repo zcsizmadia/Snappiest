@@ -9,7 +9,7 @@ on:
       runner:
         description: Runner
         type: choice
-        options: [ubuntu-24.04-arm, ubuntu-latest]
+        options: [ubuntu-24.04-arm, macos-latest, ubuntu-latest]
         default: ubuntu-24.04-arm
       classes:
         description: Benchmark classes (JSON array of Block, Stream, SmallBlock, Messages, Crc)
