@@ -1,7 +1,7 @@
 using System.Buffers;
 using System.Buffers.Binary;
 
-namespace Snappiest.Framing;
+namespace Snappiest.Internal;
 
 /// <summary>Collects input into blocks and frames each one. The caller writes the returned output before the next call.</summary>
 internal sealed class FramedEncoder(SnappyFraming framing) : IDisposable

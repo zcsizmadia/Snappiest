@@ -17,7 +17,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Snappiest\Snappiest.csproj" />
-    <ProjectReference Include="..\..\src\Snappiest.Framing\Snappiest.Framing.csproj" />
   </ItemGroup>
 
   <ItemGroup>

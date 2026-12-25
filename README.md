@@ -12,7 +12,8 @@ hardware intrinsics for x64 and arm64.
   standard Snappy corpus (see [Benchmarks](#benchmarks)).
 - **Drop-in replacement for Snappier**: same type names, members and exceptions. Change the namespace and you're done.
 - Raw block format (`Snappy`) and framing/stream format (`SnappyStream`), interoperable with Snappier, google/snappy
-  and every other conforming implementation.
+  and every other conforming implementation. `FramedSnappyStream` reads and writes the framings of Kafka (snappy-java)
+  and Hadoop.
 - Pure managed code, no native dependencies, trimming and Native AOT compatible.
 
 ## Why a new library?
@@ -171,14 +172,22 @@ application that needs the last 20-30% at 16+ threads can turn it off with the
 
 ### Kafka and Hadoop framing
 
-`SnappyStream` uses the official Snappy framing format. snappy-java (used by Apache Kafka) and Hadoop have their own; the
-separate package `Snappiest.Framing` reads and writes both:
+`SnappyStream` uses the official Snappy framing format. snappy-java (used by Apache Kafka) and Hadoop have their own;
+`FramedSnappyStream` reads and writes both:
 
 ```csharp
-using Snappiest.Framing;
-
 using var snappy = new FramedSnappyStream(stream, CompressionMode.Decompress, SnappyFraming.Hadoop); // or SnappyJava
 ```
+
+| `SnappyFraming` | Used by |
+| --- | --- |
+| `SnappyJava` | snappy-java's `SnappyOutputStream` ("xerial" framing), Apache Kafka |
+| `Hadoop` | Hadoop's `SnappyCodec` (`.snappy` files in HDFS) |
+
+- The framing is not detected automatically.
+- Truncated data throws `InvalidDataException`. The formats have no checksums, so other corruption can go unnoticed.
+- For data from an untrusted source, lower `maxBlockLength` (the default is 512 MB, as in snappy-java).
+- Concatenated streams are read as one.
 
 ## How it is fast
 

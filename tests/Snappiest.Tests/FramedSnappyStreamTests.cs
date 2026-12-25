@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
-using Snappiest.Framing;
 using Snappiest.Tests.Infrastructure;
 
 namespace Snappiest.Tests;
