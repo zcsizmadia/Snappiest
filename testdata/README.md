@@ -11,5 +11,7 @@ indented) and `events.ndjson` (the same records, one per line) are synthetic, de
 project to represent typical API, cache and message-queue payloads.
 
 `framing/` holds `html` (and parts or repeats of it, see `KafkaHadoopStreamTests`) as written by the original Java
-libraries: `java-*` by snappy-java 1.1.10.7 (`SnappyOutputStream`) and `hadoop-*` by Hadoop 3.4.1 (`SnappyCodec`,
-default configuration).
+libraries, and Kafka record batches as real clients sent them to a broker: `java-*` by snappy-java 1.1.10.7 (`SnappyOutputStream`) and `hadoop-*` by Hadoop 3.4.1 (`SnappyCodec`,
+default configuration). `kafka-*.bin` hold the compressed records of one batch each, with the first 200 lines of
+`events.ndjson` as messages: from the Kafka Java client, librdkafka, sarama, franz-go and kafka-python. librdkafka and
+franz-go write a raw Snappy block, the others the snappy-java framing. `scripts/interop.sh <directory>` makes new ones.

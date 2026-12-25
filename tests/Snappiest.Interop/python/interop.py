@@ -1,4 +1,5 @@
 """kafka-python, and python-snappy's Hadoop format: interop.py <action> <arguments>"""
+import io
 import sys
 
 action, args = sys.argv[1], sys.argv[2:]
@@ -26,14 +27,17 @@ elif action == "consume":
         if next(consumer).value != line:
             sys.exit(f"FAILED: message {i} differs")
 elif action == "write-hadoop":
-    from snappy.hadoop_snappy import StreamCompressor
+    from snappy.snappy import hadoop_stream_compress
 
-    with open(args[1], "wb") as f:
-        f.write(StreamCompressor().compress(read(args[0])))
+    with open(args[0], "rb") as source, open(args[1], "wb") as target:
+        hadoop_stream_compress(source, target)
 elif action == "read-hadoop":
-    from snappy.hadoop_snappy import StreamDecompressor
+    from snappy.snappy import hadoop_stream_decompress
 
-    if StreamDecompressor().decompress(read(args[0])) != read(args[1]):
+    output = io.BytesIO()
+    with open(args[0], "rb") as source:
+        hadoop_stream_decompress(source, output)
+    if output.getvalue() != read(args[1]):
         sys.exit("FAILED: the data differs")
 else:
     sys.exit("FAILED: unknown action " + action)
