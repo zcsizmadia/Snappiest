@@ -1,51 +1,25 @@
 using System.IO.Compression;
 using System.Runtime.InteropServices;
-using Snappiest.Internal;
 
-namespace Snappiest;
+namespace Snappiest.Internal;
 
-/// <summary>
-/// Reads and writes Snappy data in the framings of snappy-java (Kafka) and Hadoop. For the official Snappy framing
-/// format use <see cref="SnappyStream"/>.
-/// </summary>
-/// <remarks>
-/// <para>
-/// Neither format has checksums, so some corruption can't be detected. Data that is truncated or malformed throws
-/// <see cref="InvalidDataException"/>; the Java readers treat some truncated streams as complete.
-/// </para>
-/// <para>Instances are not thread safe.</para>
-/// </remarks>
-public sealed class FramedSnappyStream : Stream
+/// <summary>The shared implementation of <see cref="KafkaSnappyStream"/> and <see cref="HadoopSnappyStream"/>.</summary>
+internal sealed class FramedStream : Stream
 {
-    /// <summary>The default for the largest accepted block: 512 MB, the same as snappy-java.</summary>
     public const int DefaultMaxBlockLength = 512 * 1024 * 1024;
 
+    private readonly Stream _owner;
     private readonly bool _leaveOpen;
     private Stream? _stream;
     private FramedDecoder? _decoder;
     private FramedEncoder? _encoder;
 
-    /// <summary>Creates a stream that compresses to or decompresses from <paramref name="stream"/>.</summary>
-    /// <param name="stream">The stream holding the compressed data.</param>
-    /// <param name="mode">Whether to compress or decompress.</param>
-    /// <param name="framing">The framing of the compressed data. It is not detected automatically.</param>
-    /// <param name="leaveOpen">Whether to leave <paramref name="stream"/> open when this stream is disposed.</param>
-    /// <param name="maxBlockLength">
-    /// When decompressing, the largest compressed or uncompressed length of one block to accept. Lower it for data
-    /// from an untrusted source. Buffers grow with the data that arrives, not with the length that is declared.
-    /// </param>
-    /// <exception cref="ArgumentNullException"><paramref name="stream"/> is <c>null</c>.</exception>
-    /// <exception cref="ArgumentException"><paramref name="stream"/> doesn't support <paramref name="mode"/>.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">Another argument is out of range.</exception>
-    public FramedSnappyStream(Stream stream, CompressionMode mode, SnappyFraming framing, bool leaveOpen = false,
-        int maxBlockLength = DefaultMaxBlockLength)
+    /// <summary>Checks the arguments for the public constructors, which use the same parameter names.</summary>
+    /// <remarks><paramref name="owner"/> is the public stream, named in <see cref="ObjectDisposedException"/>.</remarks>
+    public FramedStream(Stream owner, SnappyFraming framing, Stream stream, CompressionMode mode, bool leaveOpen, int maxBlockLength)
     {
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBlockLength);
-        if (framing is not (SnappyFraming.SnappyJava or SnappyFraming.Hadoop))
-        {
-            throw new ArgumentOutOfRangeException(nameof(framing));
-        }
 
         switch (mode)
         {
@@ -71,6 +45,7 @@ public sealed class FramedSnappyStream : Stream
                 throw new ArgumentOutOfRangeException(nameof(mode));
         }
 
+        _owner = owner;
         _stream = stream;
         _leaveOpen = leaveOpen;
     }
@@ -225,7 +200,7 @@ public sealed class FramedSnappyStream : Stream
     /// <summary>Writes buffered data as a block, which can be smaller than usual, and flushes the underlying stream.</summary>
     public override void Flush()
     {
-        ObjectDisposedException.ThrowIf(_stream is null, this);
+        ObjectDisposedException.ThrowIf(_stream is null, _owner);
         if (_encoder is not null)
         {
             ReadOnlyMemory<byte> output = _encoder.Flush();
@@ -243,7 +218,7 @@ public sealed class FramedSnappyStream : Stream
     /// <returns>A task that completes when the data is flushed.</returns>
     public override async Task FlushAsync(CancellationToken cancellationToken)
     {
-        ObjectDisposedException.ThrowIf(_stream is null, this);
+        ObjectDisposedException.ThrowIf(_stream is null, _owner);
         if (_encoder is not null)
         {
             ReadOnlyMemory<byte> output = _encoder.Flush();
@@ -318,13 +293,13 @@ public sealed class FramedSnappyStream : Stream
 
     private FramedDecoder GetDecoder()
     {
-        ObjectDisposedException.ThrowIf(_stream is null, this);
+        ObjectDisposedException.ThrowIf(_stream is null, _owner);
         return _decoder ?? throw new NotSupportedException("The stream was opened for compression.");
     }
 
     private FramedEncoder GetEncoder()
     {
-        ObjectDisposedException.ThrowIf(_stream is null, this);
+        ObjectDisposedException.ThrowIf(_stream is null, _owner);
         return _encoder ?? throw new NotSupportedException("The stream was opened for decompression.");
     }
 }
