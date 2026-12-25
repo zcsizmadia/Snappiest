@@ -27,6 +27,9 @@ High-performance Snappy (raw block + framing format) for .NET 10+, using SIMD an
 - `benchmarks/Snappiest.Benchmarks/` BenchmarkDotNet, Snappier as the baseline.
 - `testdata/` shared corpus (see its README for provenance). Its CRLF and no-final-newline files are intentional
   (`-text` in `.gitattributes`: tests compare bytes).
+- `tests/Snappiest.Aot/` round-trips the corpus with Native AOT (its own CI job). Measured on Zen 3 (.NET 10): default AOT
+  2-40% slower than the JIT, with `IlcInstructionSet=x86-64-v3` mostly 0-15%, and never slower than Snappier compiled the
+  same way. `OptimizationPreference=Speed` made no difference.
 - `tests/Snappiest.Interop/` + `scripts/interop.sh` (Docker, run by `.github/workflows/interop.yml` weekly and for changes
   to the streams involved): exchanges data with real Kafka clients and Hadoop. A format is defined by what its programs
   write, not only by one library or spec: librdkafka and franz-go write raw blocks where the Java client writes frames,

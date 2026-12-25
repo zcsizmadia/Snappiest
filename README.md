@@ -216,6 +216,16 @@ using (var kafka = new KafkaSnappyStream(destination, CompressionMode.Compress, 
 - For data from an untrusted source, lower `maxBlockLength` (the default is 512 MB, as in snappy-java).
 - Concatenated streams are read as one.
 
+### Native AOT
+
+The library works with Native AOT; CI round-trips the test data with it on x64 and arm64. By default the AOT compiler
+targets old x64 CPUs, and code is up to 40% slower than with the JIT, but still at least as fast as Snappier compiled
+the same way. If all your machines have AVX2, say so and most of the difference goes away:
+
+```xml
+<IlcInstructionSet>x86-64-v3</IlcInstructionSet>
+```
+
 ## How it is fast
 
 - **Decompression** is a port of the branchless decoder from google/snappy 1.3: tags decode through a lookup table
