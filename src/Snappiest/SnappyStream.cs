@@ -15,6 +15,9 @@ namespace Snappiest;
 /// See https://github.com/google/snappy/blob/main/framing_format.txt.
 /// </para>
 /// <para>
+/// Kafka and Hadoop use formats of their own: see <see cref="KafkaSnappyStream"/> and <see cref="HadoopSnappyStream"/>.
+/// </para>
+/// <para>
 /// The constructors and members match <c>Snappier.SnappyStream</c>.
 /// </para>
 /// </remarks>

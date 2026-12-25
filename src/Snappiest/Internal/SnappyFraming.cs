@@ -1,7 +1,7 @@
-namespace Snappiest;
+namespace Snappiest.Internal;
 
 /// <summary>A framing of Snappy blocks that differs from the official Snappy framing format.</summary>
-public enum SnappyFraming
+internal enum SnappyFraming
 {
     /// <summary>
     /// The format of snappy-java's <c>SnappyOutputStream</c>, also known as xerial framing and used by Apache Kafka:

@@ -12,8 +12,8 @@ hardware intrinsics for x64 and arm64.
   standard Snappy corpus (see [Benchmarks](#benchmarks)).
 - **Drop-in replacement for Snappier**: same type names, members and exceptions. Change the namespace and you're done.
 - Raw block format (`Snappy`) and framing/stream format (`SnappyStream`), interoperable with Snappier, google/snappy
-  and every other conforming implementation. `FramedSnappyStream` reads and writes the framings of Kafka (snappy-java)
-  and Hadoop.
+  and every other conforming implementation. `KafkaSnappyStream` and
+  `HadoopSnappyStream` read and write the formats of [Kafka (snappy-java) and Hadoop](#kafka-and-hadoop).
 - Pure managed code, no native dependencies, trimming and Native AOT compatible.
 
 ## Why a new library?
@@ -170,22 +170,35 @@ decompressing. With as many threads as cores, the thread pool's hill climbing so
 application that needs the last 20-30% at 16+ threads can turn it off with the
 `System.Threading.ThreadPool.HillClimbing.Disable` runtime setting.
 
-### Kafka and Hadoop framing
+### Kafka and Hadoop
 
-`SnappyStream` uses the official Snappy framing format. snappy-java (used by Apache Kafka) and Hadoop have their own;
-`FramedSnappyStream` reads and writes both:
+`SnappyStream` uses the official Snappy framing format. Kafka and Hadoop each have their own, with their own class:
+
+| Class | Format |
+| --- | --- |
+| `KafkaSnappyStream` | Apache Kafka, which uses snappy-java's `SnappyOutputStream` ("xerial" framing) |
+| `HadoopSnappyStream` | Hadoop's `SnappyCodec` (`.snappy` files in HDFS) |
 
 ```csharp
-using var snappy = new FramedSnappyStream(stream, CompressionMode.Decompress, SnappyFraming.Hadoop); // or SnappyJava
+using System.IO.Compression;
+using Snappiest;
+
+// Read a .snappy file written by Hadoop
+using var hadoop = new HadoopSnappyStream(File.OpenRead("part-00000.snappy"), CompressionMode.Decompress);
+hadoop.CopyTo(output);
+
+// Compress data the way Kafka's Java client does
+using (var kafka = new KafkaSnappyStream(destination, CompressionMode.Compress, leaveOpen: true))
+{
+    kafka.Write(data);
+}
 ```
 
-| `SnappyFraming` | Used by |
-| --- | --- |
-| `SnappyJava` | snappy-java's `SnappyOutputStream` ("xerial" framing), Apache Kafka |
-| `Hadoop` | Hadoop's `SnappyCodec` (`.snappy` files in HDFS) |
-
-- The framing is not detected automatically.
-- Truncated data throws `InvalidDataException`. The formats have no checksums, so other corruption can go unnoticed.
+- The three formats are not interchangeable, and none is detected automatically.
+- Malformed data, or data that ends inside a block, throws `InvalidDataException`. The Kafka and Hadoop formats have no
+  checksums and no end marker, so other corruption, and data cut off exactly between two blocks, goes unnoticed.
+- `KafkaSnappyStream` handles only the compressed bytes. It doesn't talk to Kafka or parse its messages.
+- Both classes work on the calling thread; `SnappyParallelOptions` applies only to `Snappy` and `SnappyStream`.
 - For data from an untrusted source, lower `maxBlockLength` (the default is 512 MB, as in snappy-java).
 - Concatenated streams are read as one.
 
