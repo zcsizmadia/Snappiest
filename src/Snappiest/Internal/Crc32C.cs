@@ -12,11 +12,13 @@ namespace Snappiest.Internal;
 /// <remarks>
 /// On x64 CPUs with 256-bit carry-less multiply (VPCLMULQDQ) the data is folded with 256-bit CLMULs; inputs of
 /// 16000+ bytes also run three CRC32 instruction lanes in the same loop (different execution units, measured 30% faster
-/// than folding alone on Zen 3). Folding alone was
-/// measured 10-23% faster than the CRC32 instruction on Zen 3. arm64 does the same with 128-bit vectors from 4080 bytes (64KB: 1.6x the speed of the CRC32
-/// instruction on Neoverse N2, 2.4x on Apple M1). Otherwise the CRC32 instruction (SSE4.2, arm64 CRC32) is used: its throughput is about three times its latency, so large inputs are processed as three independent
-/// streams combined with a precomputed GF(2) shift. 128-bit folding (UpdateFolding) is kept for the 256-bit path's
-/// tail; on its own it is slower than the CRC32 instruction on Zen 3 (PCLMULQDQ throughput is half that of CRC32).
+/// than folding alone on Zen 3). Folding alone was measured 10-23% faster than the CRC32 instruction on Zen 3.
+/// arm64 also combines both, with 128-bit vectors, from 4080 bytes (64KB: 1.6x the speed of the CRC32 instruction on
+/// Neoverse N2, 2.4x on Apple M1).
+/// Otherwise the CRC32 instruction (SSE4.2, arm64 CRC32) is used: its throughput is about three times its latency, so
+/// large inputs are processed as three independent streams combined with a precomputed GF(2) shift. 128-bit folding
+/// (UpdateFolding) is kept for the tail of the 256-bit path; on its own it is slower than the CRC32 instruction on
+/// Zen 3 (PCLMULQDQ throughput is half that of CRC32).
 /// </remarks>
 internal static class Crc32C
 {
