@@ -271,21 +271,22 @@ public class KafkaHadoopStreamTests
     }
 
     [Test]
-    [Arguments("java", true)]
-    [Arguments("sarama", true)]
-    [Arguments("python", true)]
-    [Arguments("librdkafka", false)]
-    [Arguments("franz", false)]
-    public async Task ReadsBatchesOfRealKafkaClients(string client, bool framed)
+    [Arguments("java", true, 0)]
+    [Arguments("sarama", true, 0)]
+    [Arguments("python", true, 0)]
+    [Arguments("librdkafka", false, 6)] // sent the first 6 messages in a batch of their own
+    [Arguments("franz", false, 0)]
+    public async Task ReadsBatchesOfRealKafkaClients(string client, bool framed, int firstMessage)
     {
         byte[] batch = Fixture($"kafka-{client}.bin");
         await Assert.That(batch.AsSpan().StartsWith(s_header.AsSpan(0, 8))).IsEqualTo(framed);
 
         byte[] records = Decompress(batch, Format.Kafka, readSize: 1000);
-        await Assert.That(records.AsSpan().SequenceEqual(await DecompressAsync(batch, Format.Kafka, inputSize: 700))).IsTrue();
+        byte[] recordsAsync = await DecompressAsync(batch, Format.Kafka, inputSize: 700);
+        await Assert.That(records.AsSpan().SequenceEqual(recordsAsync)).IsTrue();
 
         string[] messages = [.. KafkaRecordBatch.ReadValues(records).Select(Encoding.UTF8.GetString)];
-        string[] expected = [.. Encoding.UTF8.GetString(TestData.Load("events.ndjson")).Split('\n').Take(200)];
+        string[] expected = [.. Encoding.UTF8.GetString(TestData.Load("events.ndjson")).Split('\n').Take(200).Skip(firstMessage)];
         await Assert.That(messages.SequenceEqual(expected)).IsTrue();
     }
 
