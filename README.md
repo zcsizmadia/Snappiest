@@ -113,6 +113,35 @@ using var decompressor = new SnappyStream(compressedStream, CompressionMode.Deco
 decompressor.CopyTo(destination);
 ```
 
+### Smaller output (opt-in)
+
+`SnappyCompressionLevel.Smaller` searches for longer matches, like level 2 of google/snappy (which calls it
+experimental). The output is ordinary Snappy data that any reader accepts.
+
+```csharp
+var options = new SnappyCompressionOptions { Level = SnappyCompressionLevel.Smaller };
+
+byte[] compressed = Snappy.CompressToArray(data, options);
+using var writer = new SnappyStream(file, options);
+
+// Together with several threads (see below)
+var both = new SnappyCompressionOptions { Level = SnappyCompressionLevel.Smaller, Parallel = SnappyParallelOptions.Default };
+```
+
+Compared with the default level (.NET 10, EPYC 7543):
+
+| File | Compressed size | Compression time | Decompression time |
+| --- | ---: | ---: | ---: |
+| `kppkn.gtb` | -17.2% | 1.59x | 0.75x |
+| `alice29.txt` | -9.6% | 1.69x | 0.89x |
+| `html` | -7.0% | 1.67x | 0.90x |
+| `urls.10K` | -5.1% | 1.47x | 0.94x |
+| `json_api.json` | -3.6% | 1.63x | 0.96x |
+| `fireworks.jpeg` | 0% | 8.0x | 0.99x |
+
+It suits data that is written once and read often. Don't use it for data that is already compressed: it finds nothing
+and gives up much later than the default level. The default level and all Snappier-compatible members are unchanged.
+
 ### Parallel compression and decompression (opt-in)
 
 Snappy compresses 64KB fragments (blocks) and chunks (streams) independently, so large inputs can use several
@@ -156,15 +185,21 @@ using var snappy = new FramedSnappyStream(stream, CompressionMode.Decompress, Sn
 - **Decompression** is a port of the branchless decoder from google/snappy 1.3: tags decode through a lookup table
   without data dependent branches, and each copy is deferred by one tag so its loads overlap with decoding the next.
   Output is written straight into the caller's buffer in a single pass (Snappier decodes into an internal buffer and
-  copies). Overlapping copies expand their pattern with a byte shuffle (`PSHUFB` on x64, `TBL` on arm64).
+  copies). Overlapping copies expand their pattern with a byte shuffle (`PSHUFB` on x64, `TBL` on arm64). On arm64
+  literals get their own branch, which measured faster there on every CPU tested.
 - **Compression** follows google/snappy's `CompressFragment`, with branch-free tag emission, CRC32C hashing, and
   32-byte vector comparison for long matches.
 - **Streams** decode each chunk directly into the caller's buffer when it fits, and verify checksums with hardware
-  CRC-32C: 256-bit carry-less multiply folding when the CPU has `VPCLMULQDQ`, otherwise the CRC32
-  instruction running three independent streams in parallel (about 3x the throughput of a single chain).
+  CRC-32C: 512-bit carry-less multiply folding on AVX-512 CPUs with `VPCLMULQDQ`; 256-bit folding (x64 with
+  `VPCLMULQDQ`) or 128-bit folding (arm64) together with the CRC32 instruction in the same loop, since they use
+  different execution units; otherwise the CRC32 instruction running three independent streams in parallel (about 3x the
+  throughput of a single chain).
 
 All SIMD paths have scalar fallbacks; the test suite runs with AVX2 disabled and with all hardware intrinsics
 disabled to cover them.
+
+**.NET 11** uses the .NET 10 build. CI runs the whole test suite on the .NET 11 runtime, and its JIT generates practically
+the same machine code for the decoder, so a separate `net11.0` build would add nothing.
 
 ## Benchmarks
 

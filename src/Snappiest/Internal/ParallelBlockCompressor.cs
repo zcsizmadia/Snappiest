@@ -19,13 +19,14 @@ internal static unsafe class ParallelBlockCompressor
     // only when packing lags this many fragments per thread behind compression
     private const int SlotsPerThread = 4;
 
-    public static bool TryCompress(ReadOnlySpan<byte> input, Span<byte> output, SnappyParallelOptions options, out int bytesWritten)
+    public static bool TryCompress<TLevel>(ReadOnlySpan<byte> input, Span<byte> output, SnappyParallelOptions options, out int bytesWritten)
+        where TLevel : struct, IFragmentCompressor
     {
         int fragments = (int)(((long)input.Length + BlockCompressor.BlockSize - 1) / BlockCompressor.BlockSize);
         int threads = Math.Min(options.MaxDegreeOfParallelism, fragments);
         if (input.Length < options.MinimumParallelLength || threads < 2)
         {
-            return BlockCompressor.TryCompress(input, output, out bytesWritten);
+            return BlockCompressor.TryCompress<TLevel>(input, output, out bytesWritten);
         }
 
         bytesWritten = 0;
@@ -65,7 +66,7 @@ internal static unsafe class ParallelBlockCompressor
 
                     int offset = i * BlockCompressor.BlockSize;
                     var source = new ReadOnlySpan<byte>((byte*)inputAddress + offset, Math.Min(BlockCompressor.BlockSize, inputLength - offset));
-                    packer.Complete(i, BlockCompressor.CompressFragment(source, packer.GetSlot(i)));
+                    packer.Complete(i, TLevel.Compress(source, packer.GetSlot(i)));
                 });
 
                 // Every fragment is compressed; whatever the last worker did not pack is packed here

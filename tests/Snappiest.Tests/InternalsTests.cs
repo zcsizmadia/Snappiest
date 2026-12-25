@@ -100,6 +100,31 @@ public class Crc32CTests
     }
 
     [Test]
+    public async Task Folding512_MatchesSoftware()
+    {
+        // Runs on the AVX-512 machines among the CI runners
+        Skip.Unless(Crc32C.IsFolding512Accelerated, "No AVX-512 VPCLMULQDQ");
+
+        byte[] data = new byte[70000];
+        new Random(6).NextBytes(data);
+        int mismatches = 0;
+        foreach (int length in Enumerable.Range(0, 1400).Concat([4095, 4096, 65535, 65536, 65537, data.Length]))
+        {
+            foreach (uint state in new[] { 0u, ~0u, 0x9abcdef0u })
+            {
+                ReadOnlySpan<byte> slice = data.AsSpan(0, length);
+                uint expected = Crc32C.UpdateSoftware(state, slice);
+                if (Crc32C.UpdateFolding512(state, slice) != expected || Crc32C.Update(state, slice) != expected)
+                {
+                    mismatches++;
+                }
+            }
+        }
+
+        await Assert.That(mismatches).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task Hybrid_MatchesSoftware_AroundBlockBoundaries()
     {
         if (!System.Runtime.Intrinsics.X86.Pclmulqdq.V256.IsSupported || !Crc32C.IsFoldingAccelerated)

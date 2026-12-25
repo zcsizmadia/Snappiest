@@ -83,7 +83,21 @@ public sealed class SnappyStream : Stream
     {
     }
 
-    private SnappyStream(SnappyParallelOptions? parallel, Stream stream, CompressionMode mode, bool leaveOpen)
+    /// <summary>
+    /// Create a stream which compresses with the given level and threading.
+    /// </summary>
+    /// <param name="stream">Destination stream.</param>
+    /// <param name="options">Compression options.</param>
+    /// <param name="leaveOpen">If true, leave <paramref name="stream"/> open when this stream is disposed.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="stream"/> or <paramref name="options"/> is null.</exception>
+    /// <exception cref="ArgumentException">The stream isn't writable.</exception>
+    public SnappyStream(Stream stream, SnappyCompressionOptions options, bool leaveOpen = false)
+        : this((options ?? throw new ArgumentNullException(nameof(options))).Parallel, stream, CompressionMode.Compress, leaveOpen, options.Level)
+    {
+    }
+
+    private SnappyStream(SnappyParallelOptions? parallel, Stream stream, CompressionMode mode, bool leaveOpen,
+        SnappyCompressionLevel level = SnappyCompressionLevel.Fastest)
     {
         ArgumentNullException.ThrowIfNull(stream);
         _stream = stream;
@@ -107,7 +121,7 @@ public sealed class SnappyStream : Stream
                     ThrowHelper.ThrowArgumentException("Unwritable stream", nameof(stream));
                 }
 
-                _compressor = new SnappyStreamCompressor(parallel);
+                _compressor = new SnappyStreamCompressor(parallel, level);
                 break;
 
             default:
