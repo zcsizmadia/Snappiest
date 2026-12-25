@@ -50,9 +50,9 @@ first=1
 for md in "$OUT"/*/results/*-report-github.md; do
   [[ -e "$md" ]] || continue
   if (( first )); then sed -n '/^| Method/,$p' "$md" | sed -n '1,2p'; first=0; fi
-  # Folding256 is x64 only and returns immediately elsewhere
+  # These are x64 only and return immediately elsewhere
   sed -n '/^| Method/,$p' "$md" | tail -n +3 | grep -v '^$' \
-    | { if [[ "$(uname -m)" == x86_64 ]]; then cat; else grep -v Folding256 || true; fi; }
+    | { if [[ "$(uname -m)" == x86_64 ]]; then cat; else grep -vE 'Hybrid256|Folding256|Folding512' || true; fi; }
 done
 echo
 echo '```'

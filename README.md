@@ -371,6 +371,10 @@ support it. .NET 11 results are not measured yet.
 decompression by 1.1-2.7x (median of three or four runs on .NET 8 and .NET 10). Per-file results:
 [docs/benchmarks/i7-12800H.md](docs/benchmarks/i7-12800H.md).
 
+**arm64.** On GitHub-hosted Neoverse N2 and V3 runners (.NET 10, Snappier 1.3.3, shared machines, single runs), Snappiest
+is faster in all 176 single-threaded comparisons: whole files compress 1.04-1.51x and decompress 1.18-2.40x faster. All
+tables, including opt-in parallelism: [docs/benchmarks/arm64.md](docs/benchmarks/arm64.md).
+
 Reproduce with `scripts/bench-remote.sh` on a Linux host or `scripts/bench-local.ps1` on Windows (or run
 `benchmarks/Snappiest.Benchmarks` directly with BenchmarkDotNet).
 
