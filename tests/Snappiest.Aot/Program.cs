@@ -38,8 +38,11 @@ foreach (string file in files)
     }
 }
 
-// The original compressed by google/snappy
-if (!Same(File.ReadAllBytes(Path.Combine(args[0], "alice29.txt")), Snappy.DecompressToArray(File.ReadAllBytes(Path.Combine(args[0], "alice29.snappy")))))
+// Compressed by google/snappy, in the framing format
+using var reference = new SnappyStream(File.OpenRead(Path.Combine(args[0], "alice29.snappy")), CompressionMode.Decompress);
+var alice = new MemoryStream();
+reference.CopyTo(alice);
+if (!Same(File.ReadAllBytes(Path.Combine(args[0], "alice29.txt")), alice.ToArray()))
 {
     return Fail("alice29.snappy");
 }
