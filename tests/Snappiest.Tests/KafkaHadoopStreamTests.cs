@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
+using System.Text;
 using Snappiest.Tests.Infrastructure;
 
 namespace Snappiest.Tests;
@@ -267,6 +268,43 @@ public class KafkaHadoopStreamTests
         await Assert.That(() => stream.ReadByte()).Throws<InvalidDataException>();
         await Assert.That(() => stream.ReadByte()).Throws<InvalidDataException>();
         await Assert.That(inner.Position).IsLessThan(1_000_000);
+    }
+
+    [Test]
+    [Arguments("java", true, 0)]
+    [Arguments("sarama", true, 0)]
+    [Arguments("python", true, 0)]
+    [Arguments("librdkafka", false, 6)] // sent the first 6 messages in a batch of their own
+    [Arguments("franz", false, 0)]
+    public async Task ReadsBatchesOfRealKafkaClients(string client, bool framed, int firstMessage)
+    {
+        byte[] batch = Fixture($"kafka-{client}.bin");
+        await Assert.That(batch.AsSpan().StartsWith(s_header.AsSpan(0, 8))).IsEqualTo(framed);
+
+        byte[] records = Decompress(batch, Format.Kafka, readSize: 1000);
+        byte[] recordsAsync = await DecompressAsync(batch, Format.Kafka, inputSize: 700);
+        await Assert.That(records.AsSpan().SequenceEqual(recordsAsync)).IsTrue();
+
+        string[] messages = [.. KafkaRecordBatch.ReadValues(records).Select(Encoding.UTF8.GetString)];
+        string[] expected = [.. Encoding.UTF8.GetString(TestData.Load("events.ndjson")).Split('\n').Take(200).Skip(firstMessage)];
+        await Assert.That(messages.SequenceEqual(expected)).IsTrue();
+    }
+
+    [Test]
+    public async Task KafkaRecordBatch_RoundTrip()
+    {
+        // The interop tests send batches made by this code to a broker
+        byte[][] values = [[], [1], [.. Html.AsSpan(0, 5000)]];
+        byte[] compressed = Compress(KafkaRecordBatch.WriteRecords(values), Format.Kafka);
+        byte[] segment = [.. KafkaRecordBatch.WriteBatch(compressed, 3), .. KafkaRecordBatch.WriteBatch(compressed, 3), .. new byte[100]];
+        List<byte[]> batches = KafkaRecordBatch.ReadSnappyBatches(segment);
+        await Assert.That(batches.Count).IsEqualTo(2);
+        List<byte[]> read = KafkaRecordBatch.ReadValues(Decompress(batches[1], Format.Kafka));
+        await Assert.That(read.Count).IsEqualTo(3);
+        for (int i = 0; i < 3; i++)
+        {
+            await Assert.That(read[i].AsSpan().SequenceEqual(values[i])).IsTrue();
+        }
     }
 
     [Test]

@@ -10,6 +10,11 @@ from [google/snappy](https://github.com/google/snappy/tree/main/testdata). The `
 indented) and `events.ndjson` (the same records, one per line) are synthetic, deterministic JSON generated for this
 project to represent typical API, cache and message-queue payloads.
 
-`framing/` holds `html` (and parts or repeats of it, see `KafkaHadoopStreamTests`) as written by the original Java
-libraries: `java-*` by snappy-java 1.1.10.7 (`SnappyOutputStream`) and `hadoop-*` by Hadoop 3.4.1 (`SnappyCodec`,
-default configuration).
+`framing/` holds data written by other programs:
+
+- `java-*` and `hadoop-*`: `html` (and parts or repeats of it, see `KafkaHadoopStreamTests`) as written by
+  snappy-java 1.1.10.7 (`SnappyOutputStream`) and Hadoop 3.4.1 (`SnappyCodec`, default configuration).
+- `kafka-*.bin`: the compressed records of one Kafka batch each, as the client sent it to a broker. The messages are the
+  first 200 lines of `events.ndjson` (librdkafka sent the first 6 in a batch of their own, which is not included).
+  librdkafka and franz-go write a raw Snappy block; the Java client, sarama and kafka-python the snappy-java framing.
+  `scripts/interop.sh <directory>` makes new ones.

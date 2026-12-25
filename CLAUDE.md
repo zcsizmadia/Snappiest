@@ -27,6 +27,10 @@ High-performance Snappy (raw block + framing format) for .NET 10+, using SIMD an
 - `benchmarks/Snappiest.Benchmarks/` BenchmarkDotNet, Snappier as the baseline.
 - `testdata/` shared corpus (see its README for provenance). Its CRLF and no-final-newline files are intentional
   (`-text` in `.gitattributes`: tests compare bytes).
+- `tests/Snappiest.Interop/` + `scripts/interop.sh` (Docker, run by `.github/workflows/interop.yml` weekly and for changes
+  to the streams involved): exchanges data with real Kafka clients and Hadoop. A format is defined by what its programs
+  write, not only by one library or spec: librdkafka and franz-go write raw blocks where the Java client writes frames,
+  which 1.0.0 could not read. Add every new client or format here, with a sample in `testdata/framing`.
 - `scripts/`: benchmark runners and generators (`bench-remote.sh`, `bench-local.ps1`, `bench-table.mjs`,
   `bench-charts.mjs`), `coverage.sh`, `fuzz.sh`, and `make-badge.mjs` (writes the static badges in `.github/badges/`,
   e.g. `node scripts/make-badge.mjs .NET "10.0" "#512bd4" .github/badges/dotnet.svg`).
