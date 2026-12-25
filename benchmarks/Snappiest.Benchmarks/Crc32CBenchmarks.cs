@@ -29,4 +29,10 @@ public class Crc32CBenchmarks
 
     [Benchmark]
     public uint Folding256() => System.Runtime.Intrinsics.X86.Pclmulqdq.V256.IsSupported ? Crc32C.UpdateFolding256(~0u, _data) : 0;
+
+    [Benchmark]
+    public uint Hybrid256() => System.Runtime.Intrinsics.X86.Pclmulqdq.V256.IsSupported ? Crc32C.UpdateHybrid(~0u, _data) : 0;
+
+    [Benchmark]
+    public uint Folding512() => Crc32C.IsFolding512Accelerated ? Crc32C.UpdateFolding512(~0u, _data) : 0;
 }

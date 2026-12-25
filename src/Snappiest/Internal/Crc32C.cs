@@ -54,6 +54,11 @@ internal static class Crc32C
     // Operates on the raw (non-inverted) CRC register
     internal static uint Update(uint state, ReadOnlySpan<byte> source)
     {
+        if (IsFolding512Accelerated && source.Length >= 256)
+        {
+            return UpdateFolding512(state, source);
+        }
+
         // 256-bit carry-less multiply folds two lanes per instruction, faster than the CRC32 instruction
         if (Pclmulqdq.V256.IsSupported && Sse42.X64.IsSupported && source.Length >= 256)
         {
@@ -72,6 +77,9 @@ internal static class Crc32C
     /// <summary>True when carry-less multiply is available (PCLMULQDQ on x64, PMULL on arm64).</summary>
     internal static bool IsFoldingAccelerated =>
         (Pclmulqdq.IsSupported && Sse42.X64.IsSupported) || (System.Runtime.Intrinsics.Arm.Aes.IsSupported && Crc32.Arm64.IsSupported);
+
+    /// <summary>True when 512-bit carry-less multiply is available (AVX-512 VPCLMULQDQ).</summary>
+    internal static bool IsFolding512Accelerated => Pclmulqdq.V512.IsSupported && Avx512F.IsSupported && Sse42.X64.IsSupported;
 
     // Fold constants: (x^n mod P) in reflected bit order, shifted left by one for the reflected carry-less product.
     // 512-bit fold distance for the four lanes, 128-bit for combining lanes. Same derivation as the published
@@ -280,6 +288,74 @@ internal static class Crc32C
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector256<ulong> Fold256(Vector256<ulong> y, Vector256<ulong> k) =>
         Pclmulqdq.V256.CarrylessMultiply(y, k, 0x00) ^ Pclmulqdq.V256.CarrylessMultiply(y, k, 0x11);
+
+    private static readonly Vector512<ulong> s_fold2048x4 = Broadcast(Vector128.Create((ulong)PowerOfX(2048 + 32) << 1, (ulong)PowerOfX(2048 - 32) << 1));
+    private static readonly Vector512<ulong> s_fold512x4 = Broadcast(s_fold512);
+
+    private static Vector512<ulong> Broadcast(Vector128<ulong> k) => Vector512.Create(Vector256.Create(k, k), Vector256.Create(k, k));
+
+    /// <summary>
+    /// <see cref="UpdateFolding"/> with 512-bit carry-less multiplies (AVX-512 VPCLMULQDQ): 16 lanes, 256 bytes per step.
+    /// </summary>
+    internal static uint UpdateFolding512(uint state, ReadOnlySpan<byte> source)
+    {
+        ref byte p = ref MemoryMarshal.GetReference(source);
+        nuint length = (nuint)source.Length;
+
+        if (length >= 256)
+        {
+            Vector512<ulong> z0 = Vector512.LoadUnsafe(ref p).AsUInt64() ^ Vector512.CreateScalar((ulong)state);
+            Vector512<ulong> z1 = Vector512.LoadUnsafe(ref Unsafe.Add(ref p, 64)).AsUInt64();
+            Vector512<ulong> z2 = Vector512.LoadUnsafe(ref Unsafe.Add(ref p, 128)).AsUInt64();
+            Vector512<ulong> z3 = Vector512.LoadUnsafe(ref Unsafe.Add(ref p, 192)).AsUInt64();
+            p = ref Unsafe.Add(ref p, 256);
+            length -= 256;
+
+            Vector512<ulong> k = s_fold2048x4;
+            while (length >= 256)
+            {
+                z0 = Fold512(z0, k, Vector512.LoadUnsafe(ref p).AsUInt64());
+                z1 = Fold512(z1, k, Vector512.LoadUnsafe(ref Unsafe.Add(ref p, 64)).AsUInt64());
+                z2 = Fold512(z2, k, Vector512.LoadUnsafe(ref Unsafe.Add(ref p, 128)).AsUInt64());
+                z3 = Fold512(z3, k, Vector512.LoadUnsafe(ref Unsafe.Add(ref p, 192)).AsUInt64());
+                p = ref Unsafe.Add(ref p, 256);
+                length -= 256;
+            }
+
+            // Combine the vectors in stream order, then the lanes of the last one
+            k = s_fold512x4;
+            Vector512<ulong> z = Fold512(z0, k, z1);
+            z = Fold512(z, k, z2);
+            z = Fold512(z, k, z3);
+            while (length >= 64)
+            {
+                z = Fold512(z, k, Vector512.LoadUnsafe(ref p).AsUInt64());
+                p = ref Unsafe.Add(ref p, 64);
+                length -= 64;
+            }
+
+            Vector128<ulong> fold128 = s_fold128;
+            Vector256<ulong> lower = z.GetLower(), upper = z.GetUpper();
+            Vector128<ulong> x = Fold(lower.GetLower(), fold128) ^ lower.GetUpper();
+            x = Fold(x, fold128) ^ upper.GetLower();
+            x = Fold(x, fold128) ^ upper.GetUpper();
+            while (length >= 16)
+            {
+                x = Fold(x, fold128) ^ Load(ref p);
+                p = ref Unsafe.Add(ref p, 16);
+                length -= 16;
+            }
+
+            state = Step(Step(0, x.GetElement(0)), x.GetElement(1));
+        }
+
+        return UpdateFolding(state, MemoryMarshal.CreateReadOnlySpan(ref p, (int)length));
+    }
+
+    // Folds y forward and adds next
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector512<ulong> Fold512(Vector512<ulong> y, Vector512<ulong> k, Vector512<ulong> next) =>
+        Avx512F.TernaryLogic(Pclmulqdq.V512.CarrylessMultiply(y, k, 0x00), Pclmulqdq.V512.CarrylessMultiply(y, k, 0x11), next, 0x96);
 
     // Hybrid: VPCLMULQDQ folding and the CRC32 instruction run on different execution units, each capped near
     // 8 bytes/cycle on Zen 3, so one loop drives both: 128 bytes of folding plus 3 x 40 bytes of CRC32 per step.
