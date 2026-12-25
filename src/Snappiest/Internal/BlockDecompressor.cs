@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics.Arm;
 
 namespace Snappiest.Internal;
 
@@ -646,17 +647,48 @@ internal static unsafe class BlockDecompressor
         where TMode : struct, ITailMode
     {
         byte* oldIp = ip;
-        nint lengthMinusOffset = table[tag];
-
-        // Advance to the next tag. Both candidates are loaded before selecting, which keeps the ip dependency
-        // chain short; there is always enough input slop for the speculative loads.
         nuint tagType = tag & 3;
-        nuint literalMask = (nuint)(((nint)tagType - 1) >> 63); // all ones for literals
-        nuint literalLength = tag >> 2;
-        nuint tagLiteral = oldIp[1 + literalLength];
-        nuint tagCopy = oldIp[tagType];
-        tag = (tagLiteral & literalMask) | (tagCopy & ~literalMask);
-        ip = oldIp + 1 + (((1 + literalLength) & literalMask) | (tagType & ~literalMask));
+
+        // arm64 branches on literals, x64 selects without a branch. The branch leaves far fewer instructions per tag
+        // (arm64 needs three for each table address), measured 3-55% faster on Neoverse N2 and 5-52% on Neoverse V3
+        // from 256 bytes up. On Zen 3 branchier code was slower.
+        if (AdvSimd.Arm64.IsSupported && tagType == 0)
+        {
+            nuint literal = (tag >> 2) + 1;
+            if (literal > 60)
+            {
+                // Long literal
+                return false;
+            }
+
+            tag = oldIp[literal];
+            ip = oldIp + 1 + literal;
+            SimdCopy.MemCopy64(op, deferredSrc, deferredLength);
+            op += deferredLength;
+            deferredSrc = oldIp;
+            deferredLength = literal;
+            return true;
+        }
+
+        nint lengthMinusOffset = table[tag];
+        nuint literalMask = 0;
+        if (AdvSimd.Arm64.IsSupported)
+        {
+            // Only copies get here
+            tag = oldIp[tagType];
+            ip = oldIp + 1 + tagType;
+        }
+        else
+        {
+            // Advance to the next tag. Both candidates are loaded before selecting, which keeps the ip dependency
+            // chain short; there is always enough input slop for the speculative loads.
+            literalMask = (nuint)(((nint)tagType - 1) >> 63); // all ones for literals
+            nuint literalLength = tag >> 2;
+            nuint tagLiteral = oldIp[1 + literalLength];
+            nuint tagCopy = oldIp[tagType];
+            tag = (tagLiteral & literalMask) | (tagCopy & ~literalMask);
+            ip = oldIp + 1 + (((1 + literalLength) & literalMask) | (tagType & ~literalMask));
+        }
 
         // Offset bytes after the tag, masked by type (0, 0xFF, 0xFFFF, 0) with a table lookup like google's x86
         // ExtractOffset: 3 instructions per tag fewer than shifting a packed constant (measured 2-6% faster)
@@ -696,7 +728,7 @@ internal static unsafe class BlockDecompressor
         // Copies read from earlier output, literals from the input
         byte* opNext = op + deferredLength;
         byte* copySrc = opNext + lengthMinOffset - length;
-        if (copySrc < opBase && tagType != 0)
+        if (copySrc < opBase && (AdvSimd.Arm64.IsSupported || tagType != 0))
         {
             ip = oldIp;
             return false;
@@ -708,7 +740,9 @@ internal static unsafe class BlockDecompressor
             copySrc += delta & ((nint)(copySrc - redirectBound) >> 63);
         }
 
-        byte* from = (byte*)(((nuint)oldIp & literalMask) | ((nuint)copySrc & ~literalMask));
+        byte* from = AdvSimd.Arm64.IsSupported
+            ? copySrc
+            : (byte*)(((nuint)oldIp & literalMask) | ((nuint)copySrc & ~literalMask));
         SimdCopy.MemCopy64(op, deferredSrc, deferredLength);
         op = opNext;
         deferredSrc = from;
