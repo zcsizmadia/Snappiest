@@ -688,11 +688,12 @@ internal static unsafe class BlockDecompressor
         where TMode : struct, ITailMode
     {
         byte* oldIp = ip;
+        nint lengthMinusOffset = AdvSimd.Arm64.IsSupported ? 0 : table[tag];
         nuint tagType = tag & 3;
 
-        // arm64 branches on literals, x64 selects without a branch. The branch leaves far fewer instructions per tag
-        // (arm64 needs three for each table address), measured 3-55% faster on Neoverse N2 and 5-52% on Neoverse V3
-        // from 256 bytes up. On Zen 3 branchier code was slower.
+        // arm64 branches on literals, x64 selects without a branch. The branch leaves fewer instructions per tag:
+        // measured 3-55% faster on Neoverse N2 and V3 for blocks from 256 bytes up. On Zen 3 selecting with branches
+        // was slower.
         if (AdvSimd.Arm64.IsSupported && tagType == 0)
         {
             nuint literal = (tag >> 2) + 1;
@@ -711,11 +712,11 @@ internal static unsafe class BlockDecompressor
             return true;
         }
 
-        nint lengthMinusOffset = table[tag];
         nuint literalMask = 0;
         if (AdvSimd.Arm64.IsSupported)
         {
             // Only copies get here
+            lengthMinusOffset = table[tag];
             tag = oldIp[tagType];
             ip = oldIp + 1 + tagType;
         }
