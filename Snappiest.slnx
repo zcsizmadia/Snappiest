@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Snappiest/Snappiest.csproj" />
+    <Project Path="src/Snappiest.Framing/Snappiest.Framing.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Snappiest.Tests/Snappiest.Tests.csproj" />

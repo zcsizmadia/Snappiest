@@ -16,7 +16,7 @@ GitHub OIDC token for a short-lived API key, so no long-lived key is stored in t
 
 ## Cutting a release
 
-1. Set `<VersionPrefix>` in `src/Snappiest/Snappiest.csproj` to the new version and merge that to `main` through a pull
+1. Set `<VersionPrefix>` in `src/Directory.Build.props` (shared by both packages) to the new version and merge that to `main` through a pull
    request.
 2. Optional dry run: *Actions > Release > Run workflow* on `main` runs the tests and packs the package (version
    `<prefix>-ci.<run>`), and publishes nothing.
