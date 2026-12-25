@@ -64,6 +64,8 @@ The `dotnet` CLI is at `C:\Program Files\dotnet\dotnet.exe` (not on PATH in Clau
   differences, and compare only results from the same job.
 - .NET 11: pass `net11.0` as the framework. The benchmark project only has that target with an SDK 11;
   `bench-remote.sh` selects it on the host. Snappier ships a net11.0 build, so don't compare by rolling net10.0 forward.
+  The library itself has no `net11.0` target: rechecked on 11.0.1 (x64), the decoder's Tier1 code has the same branches,
+  inlining and almost the same size as on .NET 10, with no more spills.
 
 ## Performance notes (learned the hard way)
 
