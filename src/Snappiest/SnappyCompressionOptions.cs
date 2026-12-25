@@ -17,7 +17,7 @@ public sealed class SnappyCompressionOptions
         get => _level;
         init
         {
-            if (value is not (SnappyCompressionLevel.Fastest or SnappyCompressionLevel.Smaller))
+            if (value is not (SnappyCompressionLevel.Fastest or SnappyCompressionLevel.Smaller or SnappyCompressionLevel.Smallest))
             {
                 throw new ArgumentOutOfRangeException(nameof(Level), value, "Unknown compression level.");
             }

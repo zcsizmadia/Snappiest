@@ -15,6 +15,11 @@ internal readonly struct FastestLevel : IFragmentCompressor
     public static int Compress(ReadOnlySpan<byte> fragment, Span<byte> output) => BlockCompressor.CompressFragment(fragment, output);
 }
 
+internal readonly struct SmallestLevel : IFragmentCompressor
+{
+    public static int Compress(ReadOnlySpan<byte> fragment, Span<byte> output) => BlockCompressorOptimal.CompressFragment(fragment, output);
+}
+
 internal readonly struct SmallerLevel : IFragmentCompressor
 {
     public static int Compress(ReadOnlySpan<byte> fragment, Span<byte> output) => BlockCompressorLevel2.CompressFragment(fragment, output);

@@ -381,13 +381,17 @@ internal sealed class SnappyStreamCompressor : IDisposable
 
         // Cannot fail: the destination always has room for a maximum size chunk
         int compressedLength;
-        if (level == SnappyCompressionLevel.Smaller)
+        switch (level)
         {
-            BlockCompressor.TryCompress<SmallerLevel>(input, body, out compressedLength);
-        }
-        else
-        {
-            BlockCompressor.TryCompress<FastestLevel>(input, body, out compressedLength);
+            case SnappyCompressionLevel.Smaller:
+                BlockCompressor.TryCompress<SmallerLevel>(input, body, out compressedLength);
+                break;
+            case SnappyCompressionLevel.Smallest:
+                BlockCompressor.TryCompress<SmallestLevel>(input, body, out compressedLength);
+                break;
+            default:
+                BlockCompressor.TryCompress<FastestLevel>(input, body, out compressedLength);
+                break;
         }
 
         byte chunkType;
