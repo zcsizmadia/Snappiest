@@ -1,9 +1,27 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 
 namespace Snappiest.Internal;
 
 internal static class ThrowHelper
 {
+    /// <summary>
+    /// The codecs read and write little-endian values in native byte order: fail instead of producing wrong data.
+    /// The check is a JIT constant.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void ThrowIfBigEndian()
+    {
+        if (!BitConverter.IsLittleEndian)
+        {
+            ThrowPlatformNotSupportedExceptionBigEndian();
+        }
+    }
+
+    [DoesNotReturn]
+    private static void ThrowPlatformNotSupportedExceptionBigEndian() =>
+        throw new PlatformNotSupportedException("Snappiest supports only little-endian CPUs.");
+
     [DoesNotReturn]
     public static void ThrowArgumentException(string? message, string? paramName) =>
         throw new ArgumentException(message, paramName);

@@ -57,6 +57,8 @@ internal static class Crc32C
     // Operates on the raw (non-inverted) CRC register
     internal static uint Update(uint state, ReadOnlySpan<byte> source)
     {
+        ThrowHelper.ThrowIfBigEndian();
+
         if (IsFolding512Accelerated && source.Length >= 256)
         {
             return UpdateFolding512(state, source);

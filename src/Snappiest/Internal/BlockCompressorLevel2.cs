@@ -21,6 +21,7 @@ internal static unsafe class BlockCompressorLevel2
     /// <inheritdoc cref="BlockCompressor.CompressFragment(ReadOnlySpan{byte}, Span{byte})"/>
     public static int CompressFragment(ReadOnlySpan<byte> fragment, Span<byte> output)
     {
+        ThrowHelper.ThrowIfBigEndian();
         if (fragment.Length > BlockCompressor.BlockSize || output.Length < BlockCompressor.MaxFragmentLength(fragment.Length))
         {
             ThrowHelper.ThrowArgumentException("Invalid fragment or output size.", nameof(output));

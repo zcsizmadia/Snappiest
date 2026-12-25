@@ -14,7 +14,8 @@ hardware intrinsics for x64 and arm64.
 - Raw block format (`Snappy`) and framing/stream format (`SnappyStream`), interoperable with Snappier, google/snappy
   and every other conforming implementation. `KafkaSnappyStream` and
   `HadoopSnappyStream` read and write the formats of [Kafka (snappy-java) and Hadoop](#kafka-and-hadoop).
-- Pure managed code, no native dependencies, trimming and Native AOT compatible.
+- Pure managed code, no native dependencies, trimming and Native AOT compatible. Little-endian CPUs only: on others
+  (such as s390x) it throws `PlatformNotSupportedException`.
 
 ## Why a new library?
 
