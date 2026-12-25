@@ -194,7 +194,9 @@ using (var kafka = new KafkaSnappyStream(destination, CompressionMode.Compress, 
 }
 ```
 
-- The three formats are not interchangeable, and none is detected automatically.
+- The three formats are not interchangeable, and none is detected automatically. The one exception:
+  `KafkaSnappyStream` also decompresses a raw Snappy block, because librdkafka (used by Confluent's .NET client) writes
+  Kafka data that way. It always compresses with the framing, which librdkafka reads too.
 - Malformed data, or data that ends inside a block, throws `InvalidDataException`. The Kafka and Hadoop formats have no
   checksums and no end marker, so other corruption, and data cut off exactly between two blocks, goes unnoticed.
 - `KafkaSnappyStream` handles only the compressed bytes. It doesn't talk to Kafka or parse its messages.

@@ -194,7 +194,13 @@ public class KafkaHadoopStreamTests
         byte[] chunk = Chunk(data);
         (Format Format, byte[] Data)[] cases =
         [
-            (Format.Kafka, chunk),                                                     // no header
+            (Format.Kafka, chunk),                                                     // no header, and not a raw block
+            (Format.Kafka, [.. s_header.AsSpan(0, 7)]),                                // ends inside the magic
+            (Format.Kafka, [.. s_header.AsSpan(0, 12)]),                               // ends inside the header
+            (Format.Kafka, [.. s_header, .. chunk, .. s_header.AsSpan(0, 4), 1, 2, 3, 4]), // bad second header, cut off
+            (Format.Kafka, Snappy.CompressToArray(data)[..^1]),                        // truncated raw block
+            (Format.Kafka, [.. Snappy.CompressToArray(data), 0]),                      // data after a raw block
+            (Format.Kafka, [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]),                      // invalid length
             (Format.Kafka, [.. s_header, 0, 0, 0, 0]),                                 // empty block
             (Format.Kafka, [.. s_header, 0xFF, 0, 0, 0]),                              // negative length
             (Format.Kafka, [.. s_header, .. chunk, .. s_header.AsSpan(0, 4), .. new byte[12]]), // bad second header
@@ -212,6 +218,55 @@ public class KafkaHadoopStreamTests
 
         await Assert.That(Decompress([.. s_header, .. chunk, .. s_header, .. chunk], Format.Kafka).Length).IsEqualTo(2000);
         await Assert.That(Decompress([0, 0, 0, 0, .. BigEndian(1000), .. chunk], Format.Hadoop)).IsEquivalentTo(data);
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(1)]
+    [Arguments(10)]
+    [Arguments(10_626)] // the length that the header's magic would declare
+    [Arguments(65_536)]
+    [Arguments(1_000_000)]
+    public async Task Kafka_ReadsRawBlocks(int length)
+    {
+        // librdkafka compresses a batch as one raw block
+        byte[] html = Html;
+        byte[] data = [.. Enumerable.Range(0, length).Select(i => html[i % html.Length])];
+        foreach (byte[] block in (byte[][])[Snappy.CompressToArray(data), Snappier.Snappy.CompressToArray(data)])
+        {
+            foreach (int size in (int[])[7, 4096, 1 << 21])
+            {
+                await Assert.That(Decompress(block, Format.Kafka, readSize: size).AsSpan().SequenceEqual(data)).IsTrue();
+            }
+
+            await Assert.That(Decompress(block, Format.Kafka, inputSize: length > 100_000 ? 999 : 1).AsSpan().SequenceEqual(data)).IsTrue();
+            await Assert.That((await DecompressAsync(block, Format.Kafka, inputSize: 1000)).AsSpan().SequenceEqual(data)).IsTrue();
+        }
+    }
+
+    [Test]
+    public async Task Kafka_RawBlock_MaxBlockLength_IsEnforced()
+    {
+        byte[] noise = new byte[50_000];
+        new Random(1).NextBytes(noise);
+        byte[] zeros = Snappy.CompressToArray(new byte[50_000]);
+        byte[] block = Snappy.CompressToArray(noise);
+        await Assert.That(Decompress(zeros, Format.Kafka, maxBlockLength: 50_000).Length).IsEqualTo(50_000);
+        await Assert.That(() => Decompress(zeros, Format.Kafka, maxBlockLength: 49_999)).Throws<InvalidDataException>();
+        await Assert.That(() => Decompress(block, Format.Kafka, maxBlockLength: 50_000)).Throws<InvalidDataException>(); // compressed length
+    }
+
+    [Test]
+    public async Task Kafka_OtherData_FailsWithoutReadingAll()
+    {
+        // Declares 5 bytes, so 10 MB can't be a block
+        byte[] data = new byte[10_000_000];
+        data[0] = 5;
+        using var inner = new MemoryStream(data);
+        using var stream = new KafkaSnappyStream(inner, CompressionMode.Decompress);
+        await Assert.That(() => stream.ReadByte()).Throws<InvalidDataException>();
+        await Assert.That(() => stream.ReadByte()).Throws<InvalidDataException>();
+        await Assert.That(inner.Position).IsLessThan(1_000_000);
     }
 
     [Test]

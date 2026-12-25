@@ -101,7 +101,11 @@ internal sealed class FramedStream : Stream
             int bytes = _stream!.Read(decoder.GetInputBuffer().Span);
             if (bytes == 0)
             {
-                decoder.Complete();
+                if (decoder.Complete())
+                {
+                    continue;
+                }
+
                 return 0;
             }
 
@@ -141,7 +145,11 @@ internal sealed class FramedStream : Stream
             int bytes = await _stream!.ReadAsync(decoder.GetInputBuffer(), cancellationToken).ConfigureAwait(false);
             if (bytes == 0)
             {
-                decoder.Complete();
+                if (decoder.Complete())
+                {
+                    continue;
+                }
+
                 return 0;
             }
 
