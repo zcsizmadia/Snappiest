@@ -9,3 +9,7 @@ from [google/snappy](https://github.com/google/snappy/tree/main/testdata). The `
 `json_api.json` (minified array of event records), `json_indented.json` (the first half of the same records,
 indented) and `events.ndjson` (the same records, one per line) are synthetic, deterministic JSON generated for this
 project to represent typical API, cache and message-queue payloads.
+
+`framing/` holds `html` (and parts or repeats of it, see `FramedSnappyStreamTests`) as written by the original Java
+libraries: `java-*` by snappy-java 1.1.10.7 (`SnappyOutputStream`) and `hadoop-*` by Hadoop 3.4.1 (`SnappyCodec`,
+default configuration).

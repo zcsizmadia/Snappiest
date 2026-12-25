@@ -49,7 +49,8 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: dotnet pack src/Snappiest -c Release -o artifacts -p:ContinuousIntegrationBuild=true
+      - run: dotnet pack src/Snappiest.Framing -c Release -o artifacts -p:ContinuousIntegrationBuild=true
       - name: Package contents
         run: |
           ls -l artifacts
-          unzip -l artifacts/*.nupkg | grep -E "lib/|README|LICENSE|nuspec"
+          for p in artifacts/*.nupkg; do unzip -l "$p" | grep -E "Archive|lib/|README|LICENSE|nuspec"; done

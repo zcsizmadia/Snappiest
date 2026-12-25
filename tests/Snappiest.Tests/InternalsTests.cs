@@ -58,13 +58,15 @@ public class Crc32CTests
         int mismatches = 0;
 
         // Every length around the 128 byte threshold and the 64/16 byte loop boundaries, plus chunk sizes
-        IEnumerable<int> lengths = Enumerable.Range(0, 600).Concat([1023, 1024, 1025, 4095, 4096, 65535, 65536, 65537, data.Length]);
+        IEnumerable<int> lengths = Enumerable.Range(0, 600).Concat([1023, 1024, 1025, 4079, 4080, 4081, 4095, 4096, 8160, 16319, 16320, 16321, 20400, 65535, 65536, 65537, data.Length]);
         foreach (int length in lengths)
         {
             foreach (uint state in new[] { 0u, ~0u, 0x12345678u })
             {
                 ReadOnlySpan<byte> slice = data.AsSpan(3, Math.Min(length, data.Length - 3));
-                if (Crc32C.UpdateFolding(state, slice) != Crc32C.UpdateSoftware(state, slice))
+                uint expected = Crc32C.UpdateSoftware(state, slice);
+                if (Crc32C.UpdateFolding(state, slice) != expected || Crc32C.UpdateHybrid128(state, slice) != expected
+                    || Crc32C.Update(state, slice) != expected)
                 {
                     mismatches++;
                 }

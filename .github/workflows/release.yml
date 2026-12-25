@@ -1,6 +1,6 @@
 name: Release
 
-# Publishes the Snappiest package to nuget.org with trusted publishing (no API key stored in GitHub) and creates the
+# Publishes the Snappiest and Snappiest.Framing packages to nuget.org with trusted publishing (no API key stored in GitHub) and creates the
 # GitHub release. Cut a release by pushing a tag: git tag v0.9.0 && git push origin v0.9.0
 # Run manually (workflow_dispatch) to test the pack step only; nothing is published without a v* tag.
 
@@ -31,11 +31,11 @@ jobs:
         id: version
         run: |
           prefix="$(dotnet msbuild src/Snappiest/Snappiest.csproj -getProperty:VersionPrefix)"
-          if [[ -z "$prefix" ]]; then echo "VersionPrefix is not set in Snappiest.csproj" >&2; exit 1; fi
+          if [[ -z "$prefix" ]]; then echo "VersionPrefix is not set in src/Directory.Build.props" >&2; exit 1; fi
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             version="${GITHUB_REF_NAME#v}"
             if [[ "${version%%-*}" != "$prefix" ]]; then
-              echo "Tag $GITHUB_REF_NAME does not match VersionPrefix $prefix in src/Snappiest/Snappiest.csproj" >&2
+              echo "Tag $GITHUB_REF_NAME does not match VersionPrefix $prefix in src/Directory.Build.props" >&2
               exit 1
             fi
           else
@@ -44,9 +44,11 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Packing $version"
       - name: Pack
-        run: >
-          dotnet pack src/Snappiest -c Release -o artifacts
-          -p:Version=${{ steps.version.outputs.version }} -p:ContinuousIntegrationBuild=true
+        run: |
+          for project in Snappiest Snappiest.Framing; do
+            dotnet pack "src/$project" -c Release -o artifacts \
+              -p:Version=${{ steps.version.outputs.version }} -p:ContinuousIntegrationBuild=true
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: packages
