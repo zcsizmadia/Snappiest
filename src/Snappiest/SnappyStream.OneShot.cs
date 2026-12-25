@@ -266,7 +266,7 @@ public sealed partial class SnappyStream
     private static int MaxChunkLength(int dataLength) =>
         StreamFormat.ChunkHeaderLength + StreamFormat.ChecksumLength + VarInt.MaxLength + BlockCompressor.MaxFragmentLength(dataLength);
 
-    private static void ThrowIfOverlapping(ReadOnlySpan<byte> input, Span<byte> output)
+    private static void ThrowIfOverlapping(ReadOnlySpan<byte> input, ReadOnlySpan<byte> output)
     {
         if (input.Overlaps(output))
         {
