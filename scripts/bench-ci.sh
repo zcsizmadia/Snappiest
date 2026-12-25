@@ -3,7 +3,7 @@
 # Like bench-remote.sh: one in-process BenchmarkDotNet run per file, pinned to one core (Linux only), but one after another.
 # Prints a table that bench-table.mjs can read; logs go to bench-results/.
 #
-# Usage: scripts/bench-ci.sh <Block|Stream|SmallBlock|Messages|Crc> [BenchmarkDotNet job, default medium]
+# Usage: scripts/bench-ci.sh <Block|Stream|SmallBlock|Messages|Crc|Parallel> [BenchmarkDotNet job, default medium]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -16,6 +16,7 @@ case "${1:-}" in
   SmallBlock) cls=SmallBlockBenchmarks; FILES=(html fireworks.jpeg) ;;
   Messages)   cls=MessageMixBenchmarks ;;
   Crc)        cls=Crc32CBenchmarks ;;
+  Parallel)   cls=ParallelBenchmarks; FILES=(json_api.json html_x_4 urls.10K) ;;
   *)          echo "Unknown benchmark class: '${1:-}'" >&2; exit 1 ;;
 esac
 JOB="${2:-medium}"
@@ -24,7 +25,8 @@ mkdir -p "$OUT"
 
 dotnet build benchmarks/Snappiest.Benchmarks -c Release -v q -nologo >&2
 PIN=()
-if command -v taskset > /dev/null; then # not on macOS
+# taskset does not exist on macOS, and parallel benchmarks need all cores
+if command -v taskset > /dev/null && [[ "$cls" != ParallelBenchmarks ]]; then
   PIN=(taskset -c $(( $(nproc) - 1 ))) # the last core: interrupts mostly go to the first
 fi
 
