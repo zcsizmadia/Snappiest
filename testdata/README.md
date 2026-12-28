@@ -18,3 +18,6 @@ project to represent typical API, cache and message-queue payloads.
   first 200 lines of `events.ndjson` (librdkafka sent the first 6 in a batch of their own, which is not included).
   librdkafka and franz-go write a raw Snappy block; the Java client, sarama and kafka-python the snappy-java framing.
   `scripts/interop.sh <directory>` makes new ones.
+- `s2-*`: 2.5 MB of generated data (see `SeekIndexTests`) as written by klauspost/compress s2 1.21.0 in its
+  Snappy-compatible mode: `s2-index.bin` with its seek index at the end, `s2-flushed.bin` with blocks of 50001 bytes and
+  its index in `s2-flushed.index`. `tests/Snappiest.Interop/s2index` makes new ones.
